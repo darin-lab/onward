@@ -167,9 +167,8 @@ function asWeek(input: unknown): WeekLog {
   return { ...(week as WeekLog), updatedAt: new Date().toISOString() };
 }
 
-const OWNER_TECH_FIELDS = ["billedHours", "hoursPerRepairOrder", "totalRecommendations", "cars"] as const;
+const OWNER_TECH_FIELDS = ["billedHours", "hoursPerRepairOrder", "serviceHours", "totalRecommendations", "cars"] as const;
 const MANAGER_TECH_FIELDS = [
-  "serviceHours",
   "billedNote",
   "carsNote",
   "recsNote",
@@ -200,8 +199,8 @@ function stageRank(stage: WeekLog["reviewStage"]) {
  * Two people can have the same review open. Each save carries only the parts
  * that person is allowed to change, merged onto what is already stored, so a
  * save from an older copy never wipes the other side's work:
- * - Technician review: Darin or Arun own billed hours, BH/RO, total
- *   recommendations and cars; the manager owns service hours, notes,
+ * - Technician review: Darin or Arun own billed hours, BH/RO, service hours,
+ *   total recommendations and cars; the manager owns the notes,
  *   boomerangs and habits. Once the manager confirms ("Are YOU sure?" → Yes) and locks it, it stays locked.
  * - Manager review: only Darin or Arun write it. Each can turn on only their
  *   own name, a green name stays green, and Submit needs both.

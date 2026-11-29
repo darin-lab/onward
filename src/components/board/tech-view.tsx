@@ -260,7 +260,7 @@ export function TechView({ tech }: { tech: Tech }) {
           week={active}
           writing={editNumbers || editNotes}
           numbers={editNumbers}
-          service={editNotes}
+          service={editNumbers}
           notes={editNotes}
           detail={visible}
         />
@@ -1718,8 +1718,8 @@ function LeadWriter({
             {actor === "owner"
               ? techReviewStage(week) === "manager"
                 ? "With the manager. You can still change the numbers until they submit."
-                : "Enter billed hours, BH/RO, total recommendations, and cars. Submit sends it to the manager."
-              : "Add service hours and every note, then submit."}
+                : "Enter billed hours, BH/RO, service hours, total recommendations, and cars. Submit sends it to the manager."
+              : "Fill in every open note, then submit."}
           </p>
           <div className="grid grid-cols-2 gap-3">
             <Button
@@ -1764,10 +1764,11 @@ function LeadWriter({
                 if (
                   latest.billedHours == null ||
                   latest.hoursPerRepairOrder == null ||
+                  latest.serviceHours == null ||
                   latest.totalRecommendations == null ||
                   latest.cars == null
                 ) {
-                  setNotice("Add billed hours, BH/RO, total recommendations, and cars first.");
+                  setNotice("Add billed hours, BH/RO, service hours, total recommendations, and cars first.");
                   return;
                 }
                 setSending(true);
@@ -2096,7 +2097,8 @@ function reviewRows(week: WeekLog) {
 
 function managerGaps(week: WeekLog) {
   const gaps: string[] = [];
-  if (week.serviceHours == null) gaps.push("service hours");
+  // Darin or Arun enter service hours now; a review sent before that still waits on them.
+  if (week.serviceHours == null) gaps.push("service hours (Darin or Arun add these)");
   if (!week.working?.trim()) gaps.push("what went well");
   if (!week.practice?.trim()) gaps.push("what we need to work on");
   if (week.billedHours != null && week.billedHours < 40 && !(week.billedNote ?? "").trim()) {
