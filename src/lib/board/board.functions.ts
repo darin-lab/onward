@@ -257,7 +257,8 @@ export const saveWeek = createServerFn({ method: "POST" })
     await weekRows(sql, false);
     const board = await sql.query<{ data: string }>("select data from board_state where id = $1", ["main"]);
     const raw = board[0]?.data;
-    const techs = raw ? (asSnapshot(typeof raw === "string" ? JSON.parse(raw) : raw).techs ?? []) : [];
+    const snapshot = raw ? asSnapshot(typeof raw === "string" ? JSON.parse(raw) : raw) : null;
+    const techs = snapshot?.techs ?? [];
     const person = techs.find((tech) => tech.id === data.techId);
     if (!person) throw new Error("That person is not on the board");
     if (viewer.role === "manager") {
@@ -285,5 +286,29 @@ export const saveWeek = createServerFn({ method: "POST" })
         [week.techId, week.weekStart, JSON.stringify(week)],
       );
     }
-    return { ok: true as const, week, locked: week === stored };
+    // The manager just locked a technician review: email it now (Darin, Arun,
+    // that manager, and the technician if they have an email). Sent at the
+    // moment of save, since a scheduled job has missed mail before.
+    let mailed: boolean | null = null;
+    const justLocked =
+      person.kind === "technician" && week.reviewStage === "locked" && stored?.reviewStage !== "locked";
+    if (justLocked) {
+      try {
+        const { mailTechReview } = await import("@/lib/board/mail-tech.server");
+        const sender = techs.find((tech) => tech.id === viewer.personId) ?? null;
+        const shopName = snapshot?.shops.find((shop) => shop.id === person.shopId)?.name ?? person.shopId;
+        const result = await mailTechReview({
+          week,
+          tech: person,
+          sender,
+          shopName,
+          categories: snapshot?.categories ?? [],
+        });
+        mailed = result.ok;
+      } catch (error) {
+        console.error("Technician review email failed", error);
+        mailed = false;
+      }
+    }
+    return { ok: true as const, week, locked: week === stored, mailed };
   });
