@@ -25,7 +25,6 @@ import { useBoard } from "@/lib/board/store";
 import { CompanyPoll } from "@/components/board/poll";
 import { ManagerSnapshot } from "@/components/board/tech-view";
 import { BrickPhone, CallComposer, CallReview, pendingCalls } from "@/components/board/phone-call";
-import { CashPanel, Bills } from "@/components/board/cash";
 import { ReceiptDesk, ReceiptMark } from "@/components/board/receipts";
 import { FeedbackPopup, type FeedbackFor } from "@/components/board/feedback";
 import { Button, Card, fieldClass } from "@/components/board/ui";
@@ -254,7 +253,7 @@ export function ToolsMenu() {
   const [open, setOpen] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [emptyNote, setEmptyNote] = useState(false);
-  const [panel, setPanel] = useState<"call" | "cash" | "pins" | "emails" | "habits" | "receipts" | "staff" | null>(null);
+  const [panel, setPanel] = useState<"call" | "pins" | "emails" | "habits" | "receipts" | "staff" | null>(null);
   const navigate = useNavigate();
   // Training count shows only inside the open menu: no badge, no pop-up.
   const [trainingCount, setTrainingCount] = useState<number | null>(null);
@@ -281,7 +280,6 @@ export function ToolsMenu() {
     : owner
     ? ([
         ["call", "Call reflection"],
-        ["cash", "Cash Transfer"],
         ["receipts", "Receipts"],
         ["training", "Training"],
         ["staff", "Staff"],
@@ -291,7 +289,6 @@ export function ToolsMenu() {
       ] as const)
     : ([
         ["call", "Call reflection"],
-        ["cash", "Cash Transfer"],
         ["receipts", "Receipts"],
         ["training", "Training"],
         ["pins", "Pin editor"],
@@ -360,7 +357,6 @@ export function ToolsMenu() {
               }}
             >
               {id === "call" ? <BrickPhone /> : null}
-              {id === "cash" ? <Bills /> : null}
               {id === "receipts" ? <ReceiptMark /> : null}
               {id === "training" ? <PlayMark /> : null}
               {id === "pins" || id === "emails" || id === "habits" || id === "staff" ? <span aria-hidden="true">•</span> : null}
@@ -414,13 +410,6 @@ export function ToolsMenu() {
           onClose={() => setPanel(null)}
         >
           {panel === "call" && owner ? <CallComposer /> : null}
-          {panel === "cash" ? (
-            <CashPanel
-              owner={owner}
-              managerId={owner ? viewer : manager?.id ?? ""}
-              shopId={manager?.shopId ?? shops[0]?.id ?? ""}
-            />
-          ) : null}
           {panel === "pins" ? (
             <Card>
               <PinList />
