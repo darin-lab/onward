@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, Navigate } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { format } from "date-fns";
 import {
   END_OF_DAY_WAIT,
@@ -30,6 +30,7 @@ import { ReceiptDesk, ReceiptMark } from "@/components/board/receipts";
 import { FeedbackPopup, type FeedbackFor } from "@/components/board/feedback";
 import { Button, Card, fieldClass } from "@/components/board/ui";
 import { cn } from "@/lib/cn";
+import { trainingLeft } from "@/training/training.functions";
 
 function streetOnly(address: string) {
   return address.split(",")[0]?.trim() || address;
@@ -254,9 +255,25 @@ export function ToolsMenu() {
   const [reviewing, setReviewing] = useState(false);
   const [emptyNote, setEmptyNote] = useState(false);
   const [panel, setPanel] = useState<"call" | "cash" | "pins" | "emails" | "habits" | "receipts" | "staff" | null>(null);
+  const navigate = useNavigate();
+  // Training count shows only inside the open menu: no badge, no pop-up.
+  const [trainingCount, setTrainingCount] = useState<number | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    void trainingLeft()
+      .then((result) => {
+        if (live) setTrainingCount(result ? result.left : null);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [open]);
   if (!owner && !manager && !technician) return null;
   const items = technician
     ? ([
+        ["training", "Training"],
         ["pins", "Pin editor"],
         ["fb-arun", "Feedback · Arun"],
         ["fb-darin", "Feedback · Darin"],
@@ -266,6 +283,7 @@ export function ToolsMenu() {
         ["call", "Call reflection"],
         ["cash", "Cash Transfer"],
         ["receipts", "Receipts"],
+        ["training", "Training"],
         ["staff", "Staff"],
         ["pins", "Pin editor"],
         ["emails", "Emails"],
@@ -275,6 +293,7 @@ export function ToolsMenu() {
         ["call", "Call reflection"],
         ["cash", "Cash Transfer"],
         ["receipts", "Receipts"],
+        ["training", "Training"],
         ["pins", "Pin editor"],
         ["fb-arun", "Feedback · Arun"],
         ["fb-darin", "Feedback · Darin"],
@@ -328,6 +347,10 @@ export function ToolsMenu() {
                   setFeedback(id === "fb-arun" ? "arun" : "darin");
                   return;
                 }
+                if (id === "training") {
+                  void navigate({ to: "/training" });
+                  return;
+                }
                 if (id === "call" && manager) {
                   if (queue.length === 0) setEmptyNote(true);
                   else setReviewing(true);
@@ -339,8 +362,14 @@ export function ToolsMenu() {
               {id === "call" ? <BrickPhone /> : null}
               {id === "cash" ? <Bills /> : null}
               {id === "receipts" ? <ReceiptMark /> : null}
+              {id === "training" ? <PlayMark /> : null}
               {id === "pins" || id === "emails" || id === "habits" || id === "staff" ? <span aria-hidden="true">•</span> : null}
               {label}
+              {id === "training" && trainingCount != null && trainingCount > 0 ? (
+                <span className="font-sans text-xs font-normal tracking-normal text-muted normal-case not-italic">
+                  {trainingCount} left
+                </span>
+              ) : null}
               {id === "call" && queue.length > 0 ? (
                 <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-honey px-1 text-[10px] font-semibold text-white">
                   {queue.length}
@@ -461,6 +490,15 @@ function ToolPopup({
         {children}
       </div>
     </div>
+  );
+}
+
+function PlayMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-5" aria-hidden="true">
+      <rect x="2.5" y="5" width="19" height="14" rx="3" fill="none" stroke="#f4f4f4" strokeWidth="1.6" />
+      <path d="M10 9.2v5.6l4.8-2.8z" fill="#e10600" />
+    </svg>
   );
 }
 
