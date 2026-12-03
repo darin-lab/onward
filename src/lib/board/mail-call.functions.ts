@@ -14,7 +14,8 @@ export type CallMail = {
   managerName: string;
   question: string;
   answer: string;
-  audio?: string;
+  /** The whole clip; up to 30 minutes (~14.4 MB), under Gmail's 25 MB limit. */
+  audio?: { mime: string; bytes: Buffer };
   audioName?: string;
 };
 
@@ -38,7 +39,9 @@ export async function sendCallMail(data: CallMail) {
     secure: true,
     auth: { user, pass },
   });
-  const attachment = audioFile(data.audio ?? "", data.audioName ?? "");
+  const attachment = data.audio?.bytes.length
+    ? { filename: data.audioName || "call.wav", content: data.audio.bytes, contentType: data.audio.mime }
+    : undefined;
   await transport.sendMail({
     from: user,
     to: to.join(", "),
@@ -66,16 +69,6 @@ function callHtml(data: MailInput) {
       </td></tr>
     </table>
   </body></html>`;
-}
-
-function audioFile(dataUrl: string, name: string) {
-  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
-  if (!match || !match[2] || match[2].length > 6_000_000) return undefined;
-  return {
-    filename: name || "call.mp3",
-    content: Buffer.from(match[2], "base64"),
-    contentType: match[1],
-  };
 }
 
 function escapeHtml(value: string) {

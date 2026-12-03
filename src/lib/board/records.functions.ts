@@ -9,9 +9,12 @@ import {
   type PhoneCall,
 } from "@/lib/board/model";
 
-// Request bodies over ~4.5 MB never reach a Vercel function. A trimmed
-// 4-minute clip is about 2.6 MB as base64, so this leaves room.
-const MAX_AUDIO_CHARS = 3_600_000;
+// Request and response bodies over ~4.5 MB never reach a Vercel function, so a
+// call clip moves in pieces of at most 3,000,000 base64 characters (~2.25 MB).
+// 30 minutes at 8 kHz is ~14.4 MB, about 7 pieces; 8 leaves a little room and
+// keeps the email under Gmail's 25 MB limit.
+const PART_CHARS = 3_000_000;
+const MAX_PARTS = 8;
 const MIN_NOTE = 13;
 
 async function viewer() {
@@ -32,56 +35,73 @@ export const listCalls = createServerFn({ method: "GET" }).handler(async (): Pro
   const who = await viewer();
   if (who.role === "technician") return [];
   const sql = await sqlForRecords();
-  const { callFromRow } = await import("@/lib/board/records.server");
+  const { callFromRow, CALL_COLUMNS } = await import("@/lib/board/records.server");
   await retryCallMail(sql).catch(() => undefined);
+  await dropStalledUploads(sql).catch(() => undefined);
   type Row = import("@/lib/board/records.server").CallRow;
   const rows =
     who.role === "owner"
       ? await sql.query<Row>(
-          `select id, manager_id, data, audio, answered_at, mailed_at
-           from call_reflections order by created_at desc limit 40`,
+          `select ${CALL_COLUMNS} from call_reflections where ready order by created_at desc limit 40`,
         )
       : await sql.query<Row>(
-          `select id, manager_id, data, audio, answered_at, mailed_at
-           from call_reflections where manager_id = $1 and answered_at is null
+          `select ${CALL_COLUMNS} from call_reflections
+           where manager_id = $1 and answered_at is null and ready
            order by created_at`,
           [who.personId],
         );
   return rows.map((row) => callFromRow(row));
 });
 
+/** One piece of the clip. The first answer says how many pieces there are. */
 export const getCallAudio = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
-    const id = (input as { id?: unknown })?.id;
-    if (typeof id !== "string") throw new Error("Which call?");
-    return { id };
+    const data = input as { id?: unknown; part?: unknown };
+    if (typeof data?.id !== "string") throw new Error("Which call?");
+    const part = typeof data.part === "number" && Number.isInteger(data.part) ? data.part : 0;
+    if (part < 0 || part >= MAX_PARTS) throw new Error("Which piece?");
+    return { id: data.id, part };
   })
   .handler(async ({ data }) => {
     const who = await viewer();
     const sql = await sqlForRecords();
-    const rows = await sql.query<{ manager_id: string; audio: string | null }>(
-      "select manager_id, audio from call_reflections where id = $1",
+    const rows = await sql.query<{ manager_id: string }>(
+      "select manager_id from call_reflections where id = $1",
       [data.id],
     );
     const row = rows[0];
-    if (!row) return { audio: "" };
+    if (!row) return { mime: "", parts: 0, data: "" };
     if (who.role !== "owner" && who.personId !== row.manager_id) throw new Error("Not allowed");
-    return { audio: row.audio ?? "" };
+    const { callAudioPart } = await import("@/lib/board/records.server");
+    const piece = await callAudioPart(sql, data.id, data.part);
+    return piece ?? { mime: "", parts: 0, data: "" };
   });
 
+/**
+ * Step 1 of 3: the call itself, hidden from the manager until finishCall.
+ * Step 2 is addCallAudio once per piece; step 3 is finishCall.
+ */
 export const createCall = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
-    const data = input as { managerId?: unknown; question?: unknown; audio?: unknown; audioName?: unknown };
+    const data = input as {
+      managerId?: unknown;
+      question?: unknown;
+      audioName?: unknown;
+      mime?: unknown;
+      parts?: unknown;
+    };
     const question = typeof data.question === "string" ? data.question.trim() : "";
-    const audio = typeof data.audio === "string" ? data.audio : "";
+    const mime = typeof data.mime === "string" ? data.mime : "";
+    const parts = typeof data.parts === "number" && Number.isInteger(data.parts) ? data.parts : 0;
     if (typeof data.managerId !== "string" || !data.managerId) throw new Error("Pick a manager");
     if (!question) throw new Error("Add a question");
-    if (!audio.startsWith("data:audio/")) throw new Error("Attach a clip");
-    if (audio.length > MAX_AUDIO_CHARS) throw new Error("That clip is too large");
+    if (!/^audio\/[\w.+-]+$/.test(mime) || parts < 1) throw new Error("Attach a clip");
+    if (parts > MAX_PARTS) throw new Error("That clip is too large");
     return {
       managerId: data.managerId,
       question,
-      audio,
+      mime,
+      parts,
       audioName: typeof data.audioName === "string" ? data.audioName.slice(0, 120) : "call",
     };
   })
@@ -89,21 +109,87 @@ export const createCall = createServerFn({ method: "POST" })
     const who = await viewer();
     if (who.role !== "owner") throw new Error("Not allowed");
     const sql = await sqlForRecords();
-    const { insertCall, boardPeople } = await import("@/lib/board/records.server");
+    const { boardPeople } = await import("@/lib/board/records.server");
     const people = await boardPeople(sql);
     if (people.person(data.managerId)?.kind !== "manager") throw new Error("Pick a manager");
-    const call: PhoneCall = {
-      id: `call-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      managerId: data.managerId,
-      question: data.question,
-      audio: data.audio,
-      audioName: data.audioName,
-      createdAt: new Date().toISOString(),
-      answers: [],
-    };
-    await insertCall(sql, call);
-    return { ok: true as const, id: call.id };
+    const id = `call-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    await sql.query(
+      `insert into call_reflections (id, manager_id, data, audio, ready) values ($1, $2, $3, null, false)`,
+      [
+        id,
+        data.managerId,
+        JSON.stringify({
+          question: data.question,
+          audioName: data.audioName,
+          createdAt: new Date().toISOString(),
+          answers: [],
+          mime: data.mime,
+          parts: data.parts,
+        }),
+      ],
+    );
+    return { ok: true as const, id };
   });
+
+export const addCallAudio = createServerFn({ method: "POST" })
+  .validator((input: unknown) => {
+    const data = input as { id?: unknown; part?: unknown; data?: unknown };
+    const part = typeof data.part === "number" && Number.isInteger(data.part) ? data.part : -1;
+    const piece = typeof data.data === "string" ? data.data : "";
+    if (typeof data.id !== "string") throw new Error("Which call?");
+    if (part < 0 || part >= MAX_PARTS) throw new Error("Which piece?");
+    if (!piece || piece.length > PART_CHARS || !/^[A-Za-z0-9+/]*={0,2}$/.test(piece)) {
+      throw new Error("That piece of the clip is not valid");
+    }
+    return { id: data.id, part, data: piece };
+  })
+  .handler(async ({ data }) => {
+    const who = await viewer();
+    if (who.role !== "owner") throw new Error("Not allowed");
+    const sql = await sqlForRecords();
+    const rows = await sql.query<{ ready: boolean }>("select ready from call_reflections where id = $1", [data.id]);
+    if (!rows[0]) throw new Error("That call is gone");
+    if (rows[0].ready) throw new Error("That call was already sent");
+    await sql.query(
+      `insert into call_audio_parts (call_id, part, data) values ($1, $2, $3)
+       on conflict (call_id, part) do update set data = excluded.data`,
+      [data.id, data.part, data.data],
+    );
+    return { ok: true as const };
+  });
+
+export const finishCall = createServerFn({ method: "POST" })
+  .validator((input: unknown) => {
+    const id = (input as { id?: unknown })?.id;
+    if (typeof id !== "string") throw new Error("Which call?");
+    return { id };
+  })
+  .handler(async ({ data }) => {
+    const who = await viewer();
+    if (who.role !== "owner") throw new Error("Not allowed");
+    const sql = await sqlForRecords();
+    const rows = await sql.query<{ data: string }>("select data from call_reflections where id = $1", [data.id]);
+    if (!rows[0]) throw new Error("That call is gone");
+    const expected = (JSON.parse(rows[0].data) as { parts?: number }).parts ?? 0;
+    const have = await sql.query<{ count: number }>(
+      "select count(*)::int as count from call_audio_parts where call_id = $1 and part < $2",
+      [data.id, expected],
+    );
+    if (Number(have[0]?.count ?? 0) !== expected) throw new Error("Part of the clip is missing");
+    await sql.query("update call_reflections set ready = true where id = $1", [data.id]);
+    return { ok: true as const };
+  });
+
+/** A send that stopped partway (closed tab, lost signal) is cleared after a day. */
+async function dropStalledUploads(sql: Awaited<ReturnType<typeof sqlForRecords>>) {
+  const rows = await sql.query<{ id: string }>(
+    `select id from call_reflections where not ready and created_at < now() - interval '1 day'`,
+  );
+  for (const row of rows) {
+    await sql.query("delete from call_audio_parts where call_id = $1", [row.id]);
+    await sql.query("delete from call_reflections where id = $1 and not ready", [row.id]);
+  }
+}
 
 export const answerCall = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
@@ -116,8 +202,9 @@ export const answerCall = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const who = await viewer();
     const sql = await sqlForRecords();
+    const { CALL_COLUMNS } = await import("@/lib/board/records.server");
     const rows = await sql.query<import("@/lib/board/records.server").CallRow>(
-      "select id, manager_id, data, audio, answered_at, mailed_at from call_reflections where id = $1",
+      `select ${CALL_COLUMNS} from call_reflections where id = $1`,
       [data.id],
     );
     const row = rows[0];
@@ -144,18 +231,19 @@ export const answerCall = createServerFn({ method: "POST" })
   });
 
 async function mailOneCall(sql: Awaited<ReturnType<typeof sqlForRecords>>, id: string) {
-  const { callFromRow, boardPeople } = await import("@/lib/board/records.server");
+  const { callFromRow, boardPeople, callAudioBytes, CALL_COLUMNS } = await import("@/lib/board/records.server");
   const rows = await sql.query<import("@/lib/board/records.server").CallRow>(
-    `select id, manager_id, data, audio, answered_at, mailed_at from call_reflections
+    `select ${CALL_COLUMNS} from call_reflections
      where id = $1 and answered_at is not null and mailed_at is null`,
     [id],
   );
   const row = rows[0];
   if (!row) return true;
-  const call = callFromRow(row, true);
+  const call = callFromRow(row);
   const answer = call.answers.at(-1);
   const people = await boardPeople(sql);
   const manager = people.person(call.managerId);
+  const audio = row.has_audio ? await callAudioBytes(sql, id) : null;
   const { sendCallMail } = await import("@/lib/board/mail-call.functions");
   const result = await sendCallMail({
     shopId: manager?.shopId ?? "",
@@ -163,12 +251,13 @@ async function mailOneCall(sql: Awaited<ReturnType<typeof sqlForRecords>>, id: s
     managerName: manager?.name ?? answer?.name ?? "Manager",
     question: call.question,
     answer: answer?.text ?? "",
-    audio: call.audio,
+    audio: audio ?? undefined,
     audioName: call.audioName,
   });
   if (!result.ok) return false;
   // The clip is only kept until the email with it has gone out.
   await sql.query(`update call_reflections set mailed_at = now(), audio = null where id = $1`, [id]);
+  await sql.query(`delete from call_audio_parts where call_id = $1`, [id]);
   return true;
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button, Card, fieldClass } from "@/components/board/ui";
-import { answerCall, createCall, getCallAudio } from "@/lib/board/records.functions";
+import { addCallAudio, answerCall, createCall, finishCall, getCallAudio } from "@/lib/board/records.functions";
 import { refreshCalls } from "@/lib/board/shared";
 import { viewingAs, writable } from "@/lib/board/view-as";
 import type { PhoneCall, Tech } from "@/lib/board/model";
@@ -8,7 +8,10 @@ import { isOwnerViewer } from "@/lib/board/model";
 import { useBoard } from "@/lib/board/store";
 import { cn } from "@/lib/cn";
 
-const KEEP_SECONDS = 240;
+// Clips up to 30 minutes are kept whole; a longer one keeps its last 30 minutes.
+// At 8 kHz, 8-bit mono that is ~14.4 MB, sent in pieces small enough for Vercel.
+const KEEP_SECONDS = 30 * 60;
+const PART_CHARS = 3_000_000;
 
 export function pendingCalls(calls: PhoneCall[], personId: string) {
   const actor = personId === "owner" ? "darin" : personId;
@@ -100,9 +103,9 @@ export function CallReview({
   useEffect(() => {
     if (audio || !call.hasAudio) return;
     let cancel = false;
-    void getCallAudio({ data: { id: call.id } })
+    void loadClip(call.id)
       .then((result) => {
-        if (!cancel) setAudio(result.audio);
+        if (!cancel) setAudio(result);
       })
       .catch(() => {
         if (cancel) return;
@@ -291,7 +294,8 @@ export function CallComposer() {
       <h3 className="text-xl">Call reflection</h3>
       <p className="mt-2 text-sm text-muted">
         Pick one manager. Only that manager can play it, and only before their end of day
-        report. The clip is removed as soon as they reply.
+        report. Clips up to 30 minutes are kept whole. The clip is deleted once the email with
+        their reply has gone out.
       </p>
       <label className="mt-4 block text-sm text-ink" htmlFor="call-manager">
         Manager
@@ -335,12 +339,12 @@ export function CallComposer() {
             setAudioName("");
             setTrimming(true);
             setNote("Getting the clip ready…");
-            // Always keep only the last 4 minutes, however small the file is.
+            // Up to 30 minutes is kept whole; a longer file keeps its last 30.
             void lastStretch(file)
               .then((clip) => {
-                setAudio(clip.dataUrl);
+                setAudio(clip.base64);
                 setAudioName(clip.name);
-                setNote(clip.trimmed ? "Only the last 4 minutes were kept." : "");
+                setNote(clip.trimmed ? "Only the last 30 minutes were kept." : "");
               })
               .catch(() => {
                 setNote("That clip could not be read. Try a different file.");
@@ -355,7 +359,7 @@ export function CallComposer() {
         onClick={() => {
           const manager = managers.find((person) => person.id === managerId);
           setSending(true);
-          void writable(() => createCall({ data: { managerId, question: question.trim(), audio, audioName } }))
+          void writable(() => sendClip({ managerId, question: question.trim(), audio, audioName }, setNote))
             .then(() => {
               setQuestion("");
               setAudio("");
@@ -399,9 +403,16 @@ function PhoneMark() {
 }
 
 async function lastStretch(file: File) {
-  const ctx = new AudioContext();
+  // Decoding at 8 kHz keeps a 30-minute clip around 100 MB in memory instead
+  // of ~700 MB at 48 kHz, which matters on a phone.
+  let ctx: AudioContext;
   try {
-    const decoded = await ctx.decodeAudioData((await file.arrayBuffer()).slice(0));
+    ctx = new AudioContext({ sampleRate: 8000 });
+  } catch {
+    ctx = new AudioContext();
+  }
+  try {
+    const decoded = await ctx.decodeAudioData(await file.arrayBuffer());
     const rate = 8000;
     const start = Math.max(0, decoded.duration - KEEP_SECONDS);
     const length = Math.max(1, Math.ceil((decoded.duration - start) * rate));
@@ -412,11 +423,14 @@ async function lastStretch(file: File) {
     source.start(0, start);
     const rendered = await offline.startRendering();
     const wav = encodePcm8Wav(rendered);
-    const blob = new Blob([wav], { type: "audio/wav" });
-    const dataUrl = await readBlob(blob);
+    const dataUrl = await readBlob(new Blob([wav], { type: "audio/wav" }));
     const base = file.name.replace(/\.[^.]+$/, "") || "call";
     const trimmed = start > 0;
-    return { dataUrl, trimmed, name: trimmed ? `${base}-last-4-minutes.wav` : `${base}.wav` };
+    return {
+      base64: dataUrl.slice(dataUrl.indexOf(",") + 1),
+      trimmed,
+      name: trimmed ? `${base}-last-30-minutes.wav` : `${base}.wav`,
+    };
   } finally {
     await ctx.close();
   }
@@ -429,6 +443,45 @@ function readBlob(blob: Blob) {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(blob);
   });
+}
+
+/** Sends the call, then the clip one piece at a time, then shows it to the manager. */
+async function sendClip(
+  input: { managerId: string; question: string; audio: string; audioName: string },
+  progress: (note: string) => void,
+) {
+  const pieces: string[] = [];
+  for (let at = 0; at < input.audio.length; at += PART_CHARS) pieces.push(input.audio.slice(at, at + PART_CHARS));
+  const { id } = await createCall({
+    data: {
+      managerId: input.managerId,
+      question: input.question,
+      audioName: input.audioName,
+      mime: "audio/wav",
+      parts: pieces.length,
+    },
+  });
+  for (const [part, piece] of pieces.entries()) {
+    if (pieces.length > 1) progress(`Uploading the clip… ${part + 1} of ${pieces.length}`);
+    // One retry per piece covers a dropped connection.
+    await addCallAudio({ data: { id, part, data: piece } }).catch(() =>
+      addCallAudio({ data: { id, part, data: piece } }),
+    );
+  }
+  await finishCall({ data: { id } });
+}
+
+/** Fetches every piece of a clip and joins them into one playable data: URL. */
+async function loadClip(id: string) {
+  const first = await getCallAudio({ data: { id, part: 0 } });
+  if (!first.parts || !first.data) throw new Error("No clip");
+  const pieces = [first.data];
+  for (let part = 1; part < first.parts; part += 1) {
+    const piece = await getCallAudio({ data: { id, part } });
+    if (!piece.data) throw new Error("Missing piece");
+    pieces.push(piece.data);
+  }
+  return `data:${first.mime || "audio/wav"};base64,${pieces.join("")}`;
 }
 
 /**
@@ -470,7 +523,7 @@ function playableUrl(dataUrl: string) {
   const binary = atob(match[1]);
   if (binary.length < 44 || binary.slice(0, 4) !== "RIFF" || binary.slice(8, 12) !== "WAVE") return dataUrl;
   const code = binary.charCodeAt(20) | (binary.charCodeAt(21) << 8);
-  if (code !== 7) return dataUrl;
+  if (code !== 7) return blobUrl(binary);
   const rate =
     binary.charCodeAt(24) | (binary.charCodeAt(25) << 8) | (binary.charCodeAt(26) << 16) | (binary.charCodeAt(27) << 24);
   let offset = 12;
@@ -512,6 +565,13 @@ function playableUrl(dataUrl: string) {
     view.setInt16(44 + i * 2, mulawToLinear(binary.charCodeAt(start + i)), true);
   }
   return URL.createObjectURL(new Blob([out], { type: "audio/wav" }));
+}
+
+/** A long clip plays more reliably from a blob: URL than a 15 MB data: URL. */
+function blobUrl(binary: string) {
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
 }
 
 function mulawToLinear(byte: number) {

@@ -28,6 +28,13 @@ function ensureTables(sql: Sql) {
       answered_at timestamptz,
       mailed_at timestamptz
     )`);
+    await sql.query(`create table if not exists call_audio_parts (
+      call_id text not null,
+      part integer not null,
+      data text not null,
+      primary key (call_id, part)
+    )`);
+    await sql.query(`alter table call_reflections add column if not exists ready boolean not null default true`);
     await sql.query(`create table if not exists cash_transfers (
       id text primary key,
       shop_id text not null,
@@ -65,30 +72,75 @@ type CallData = {
   createdAt: string;
   answers: PhoneAnswer[];
   sample?: boolean;
+  /** Clips stored in pieces (call_audio_parts): the type and piece count. */
+  mime?: string;
+  parts?: number;
 };
 
 export type CallRow = {
   id: string;
   manager_id: string;
   data: string;
-  audio: string | null;
+  has_audio: boolean;
   answered_at: string | null;
   mailed_at: string | null;
 };
 
-export function callFromRow(row: CallRow, withAudio = false): PhoneCall & { hasAudio: boolean } {
+/** Never selects the clip itself, which can be 15 MB. */
+export const CALL_COLUMNS = `id, manager_id, data, answered_at, mailed_at,
+  (audio is not null or exists (select 1 from call_audio_parts p where p.call_id = call_reflections.id)) as has_audio`;
+
+export function callFromRow(row: CallRow): PhoneCall & { hasAudio: boolean } {
   const data = JSON.parse(row.data) as CallData;
   return {
     id: row.id,
     managerId: row.manager_id,
     question: data.question,
-    audio: withAudio ? (row.audio ?? "") : "",
+    audio: "",
     audioName: data.audioName ?? "",
     createdAt: data.createdAt,
     answers: Array.isArray(data.answers) ? data.answers : [],
     sample: data.sample,
-    hasAudio: Boolean(row.audio),
+    hasAudio: Boolean(row.has_audio),
   };
+}
+
+/**
+ * One piece of a call's clip as base64, plus the type and how many pieces
+ * there are. A clip saved before pieces existed is one piece.
+ */
+export async function callAudioPart(sql: Sql, id: string, part: number) {
+  const rows = await sql.query<{ data: string; audio: string | null }>(
+    "select data, audio from call_reflections where id = $1",
+    [id],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  if (row.audio) {
+    const match = row.audio.match(/^data:([^;]+);base64,(.*)$/s);
+    if (!match) return null;
+    return { mime: match[1] ?? "audio/wav", parts: 1, data: part === 0 ? (match[2] ?? "") : "" };
+  }
+  const meta = JSON.parse(row.data) as CallData;
+  const pieces = await sql.query<{ data: string }>(
+    "select data from call_audio_parts where call_id = $1 and part = $2",
+    [id, part],
+  );
+  if (!pieces[0]) return null;
+  return { mime: meta.mime ?? "audio/wav", parts: meta.parts ?? 1, data: pieces[0].data };
+}
+
+/** The whole clip as bytes, for the email. Read one piece at a time. */
+export async function callAudioBytes(sql: Sql, id: string) {
+  const first = await callAudioPart(sql, id, 0);
+  if (!first) return null;
+  const buffers = [Buffer.from(first.data, "base64")];
+  for (let part = 1; part < first.parts; part += 1) {
+    const piece = await callAudioPart(sql, id, part);
+    if (!piece) return null;
+    buffers.push(Buffer.from(piece.data, "base64"));
+  }
+  return { mime: first.mime, bytes: Buffer.concat(buffers) };
 }
 
 export async function insertCall(sql: Sql, call: PhoneCall) {
