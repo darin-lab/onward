@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button, Card, fieldClass } from "@/components/board/ui";
-import { addCallAudio, answerCall, createCall, finishCall, getCallAudio } from "@/lib/board/records.functions";
+import { answerCall, CALL_PART_BYTES, createCall, finishCall } from "@/lib/board/records.functions";
 import { refreshCalls } from "@/lib/board/shared";
 import { viewingAs, writable } from "@/lib/board/view-as";
 import type { PhoneCall, Tech } from "@/lib/board/model";
@@ -9,9 +9,11 @@ import { useBoard } from "@/lib/board/store";
 import { cn } from "@/lib/cn";
 
 // Clips up to 30 minutes are kept whole; a longer one keeps its last 30 minutes.
-// At 8 kHz, 8-bit mono that is ~14.4 MB, sent in pieces small enough for Vercel.
+// At 8 kHz, 8-bit mono that is ~14.4 MB, sent as raw bytes in pieces small
+// enough for Vercel.
 const KEEP_SECONDS = 30 * 60;
-const PART_CHARS = 3_000_000;
+
+type Clip = { bytes: Uint8Array; mime: string };
 
 export function pendingCalls(calls: PhoneCall[], personId: string) {
   const actor = personId === "owner" ? "darin" : personId;
@@ -73,7 +75,7 @@ export function CallReview({
   lead?: string;
   onDone?: () => void;
 }) {
-  const [audio, setAudio] = useState(call.audio);
+  const [audio, setAudio] = useState<Clip | null>(() => (call.audio ? clipFromDataUrl(call.audio) : null));
   const clip = call.hasAudio || Boolean(call.audio);
   const [text, setText] = useState("");
   const [played, setPlayed] = useState(!clip);
@@ -85,16 +87,9 @@ export function CallReview({
   // reply anyway, so a bad file never blocks End of Day.
   useEffect(() => {
     if (!audio) return;
-    let url = "";
-    try {
-      url = playableUrl(audio);
-    } catch {
-      url = audio;
-    }
+    const url = playableUrl(audio);
     setSrc(url);
-    return () => {
-      if (url.startsWith("blob:")) URL.revokeObjectURL(url);
-    };
+    return () => URL.revokeObjectURL(url);
   }, [audio]);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState("");
@@ -282,7 +277,7 @@ export function CallComposer() {
   const techs = useBoard((state) => state.techs);
   const shops = useBoard((state) => state.shops);
   const [question, setQuestion] = useState("");
-  const [audio, setAudio] = useState("");
+  const [audio, setAudio] = useState<Blob | null>(null);
   const [audioName, setAudioName] = useState("");
   const [note, setNote] = useState("");
   const [trimming, setTrimming] = useState(false);
@@ -335,14 +330,14 @@ export function CallComposer() {
           onChange={(event) => {
             const file = event.target.files?.[0];
             if (!file) return;
-            setAudio("");
+            setAudio(null);
             setAudioName("");
             setTrimming(true);
             setNote("Getting the clip ready…");
             // Up to 30 minutes is kept whole; a longer file keeps its last 30.
             void lastStretch(file)
               .then((clip) => {
-                setAudio(clip.base64);
+                setAudio(clip.blob);
                 setAudioName(clip.name);
                 setNote(clip.trimmed ? "Only the last 30 minutes were kept." : "");
               })
@@ -358,11 +353,12 @@ export function CallComposer() {
         disabled={!question.trim() || !audio || !managerId || trimming || sending}
         onClick={() => {
           const manager = managers.find((person) => person.id === managerId);
+          if (!audio) return;
           setSending(true);
           void writable(() => sendClip({ managerId, question: question.trim(), audio, audioName }, setNote))
             .then(() => {
               setQuestion("");
-              setAudio("");
+              setAudio(null);
               setAudioName("");
               setNote(`Waiting on ${manager?.name ?? "that manager"}.`);
               return refreshCalls().catch(() => undefined);
@@ -423,11 +419,10 @@ async function lastStretch(file: File) {
     source.start(0, start);
     const rendered = await offline.startRendering();
     const wav = encodePcm8Wav(rendered);
-    const dataUrl = await readBlob(new Blob([wav], { type: "audio/wav" }));
     const base = file.name.replace(/\.[^.]+$/, "") || "call";
     const trimmed = start > 0;
     return {
-      base64: dataUrl.slice(dataUrl.indexOf(",") + 1),
+      blob: new Blob([wav], { type: "audio/wav" }),
       trimmed,
       name: trimmed ? `${base}-last-30-minutes.wav` : `${base}.wav`,
     };
@@ -436,52 +431,69 @@ async function lastStretch(file: File) {
   }
 }
 
-function readBlob(blob: Blob) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-}
-
-/** Sends the call, then the clip one piece at a time, then shows it to the manager. */
+/** Sends the call, then the clip's raw bytes one piece at a time, then shows it to the manager. */
 async function sendClip(
-  input: { managerId: string; question: string; audio: string; audioName: string },
+  input: { managerId: string; question: string; audio: Blob; audioName: string },
   progress: (note: string) => void,
 ) {
-  const pieces: string[] = [];
-  for (let at = 0; at < input.audio.length; at += PART_CHARS) pieces.push(input.audio.slice(at, at + PART_CHARS));
+  const parts = Math.max(1, Math.ceil(input.audio.size / CALL_PART_BYTES));
   const { id } = await createCall({
     data: {
       managerId: input.managerId,
       question: input.question,
       audioName: input.audioName,
       mime: "audio/wav",
-      parts: pieces.length,
+      parts,
     },
   });
-  for (const [part, piece] of pieces.entries()) {
-    if (pieces.length > 1) progress(`Uploading the clip… ${part + 1} of ${pieces.length}`);
+  for (let part = 0; part < parts; part += 1) {
+    if (parts > 1) progress(`Uploading the clip… ${part + 1} of ${parts}`);
+    const body = input.audio.slice(part * CALL_PART_BYTES, (part + 1) * CALL_PART_BYTES);
+    const put = () =>
+      fetch(`/api/call-audio?id=${encodeURIComponent(id)}&part=${part}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/octet-stream" },
+        body,
+      }).then((response) => {
+        if (!response.ok) throw new Error("Upload failed");
+      });
     // One retry per piece covers a dropped connection.
-    await addCallAudio({ data: { id, part, data: piece } }).catch(() =>
-      addCallAudio({ data: { id, part, data: piece } }),
-    );
+    await put().catch(put);
   }
   await finishCall({ data: { id } });
 }
 
-/** Fetches every piece of a clip and joins them into one playable data: URL. */
-async function loadClip(id: string) {
-  const first = await getCallAudio({ data: { id, part: 0 } });
-  if (!first.parts || !first.data) throw new Error("No clip");
-  const pieces = [first.data];
-  for (let part = 1; part < first.parts; part += 1) {
-    const piece = await getCallAudio({ data: { id, part } });
-    if (!piece.data) throw new Error("Missing piece");
-    pieces.push(piece.data);
+/** Fetches every piece of a clip and joins the raw bytes. */
+async function loadClip(id: string): Promise<Clip> {
+  const get = async (part: number) => {
+    const response = await fetch(`/api/call-audio?id=${encodeURIComponent(id)}&part=${part}`);
+    if (!response.ok) throw new Error("No clip");
+    return {
+      bytes: new Uint8Array(await response.arrayBuffer()),
+      parts: Number(response.headers.get("X-Parts") ?? "1") || 1,
+      mime: response.headers.get("Content-Type") ?? "audio/wav",
+    };
+  };
+  const first = await get(0);
+  const pieces = [first.bytes];
+  for (let part = 1; part < first.parts; part += 1) pieces.push((await get(part)).bytes);
+  const bytes = new Uint8Array(pieces.reduce((sum, piece) => sum + piece.length, 0));
+  let at = 0;
+  for (const piece of pieces) {
+    bytes.set(piece, at);
+    at += piece.length;
   }
-  return `data:${first.mime || "audio/wav"};base64,${pieces.join("")}`;
+  return { bytes, mime: first.mime };
+}
+
+/** The built-in sample clips are data: URLs. */
+function clipFromDataUrl(dataUrl: string): Clip | null {
+  const match = /^data:([^;,]+)(?:;[^,]*)?;base64,(.*)$/s.exec(dataUrl);
+  if (!match) return null;
+  const binary = atob(match[2] ?? "");
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return { bytes, mime: match[1] ?? "audio/wav" };
 }
 
 /**
@@ -516,62 +528,50 @@ function encodePcm8Wav(buffer: AudioBuffer) {
   return out;
 }
 
-/** A data: URL that plays everywhere: mu-law WAV is turned into 16-bit PCM. */
-function playableUrl(dataUrl: string) {
-  const match = /^data:audio\/[\w.+-]*wav[^;,]*;base64,(.+)$/i.exec(dataUrl);
-  if (!match || !match[1]) return dataUrl;
-  const binary = atob(match[1]);
-  if (binary.length < 44 || binary.slice(0, 4) !== "RIFF" || binary.slice(8, 12) !== "WAVE") return dataUrl;
-  const code = binary.charCodeAt(20) | (binary.charCodeAt(21) << 8);
-  if (code !== 7) return blobUrl(binary);
-  const rate =
-    binary.charCodeAt(24) | (binary.charCodeAt(25) << 8) | (binary.charCodeAt(26) << 16) | (binary.charCodeAt(27) << 24);
+/**
+ * A blob: URL that plays everywhere. Mu-law WAV (older clips) doesn't play in
+ * Chrome or on Android, so it is turned into 16-bit PCM first.
+ */
+function playableUrl(clip: Clip) {
+  const plain = () => URL.createObjectURL(new Blob([clip.bytes as BlobPart], { type: clip.mime || "audio/wav" }));
+  const b = clip.bytes;
+  const text = (at: number, length: number) => String.fromCharCode(...b.subarray(at, at + length));
+  if (b.length < 44 || text(0, 4) !== "RIFF" || text(8, 4) !== "WAVE") return plain();
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  if (view.getUint16(20, true) !== 7) return plain();
+  const rate = view.getUint32(24, true) || 8000;
   let offset = 12;
   let start = 44;
-  let size = binary.length - 44;
-  while (offset + 8 <= binary.length) {
-    const id = binary.slice(offset, offset + 4);
-    const length =
-      binary.charCodeAt(offset + 4) |
-      (binary.charCodeAt(offset + 5) << 8) |
-      (binary.charCodeAt(offset + 6) << 16) |
-      (binary.charCodeAt(offset + 7) << 24);
-    if (id === "data") {
+  let size = b.length - 44;
+  while (offset + 8 <= b.length) {
+    const length = view.getUint32(offset + 4, true);
+    if (text(offset, 4) === "data") {
       start = offset + 8;
-      size = Math.min(length, binary.length - start);
+      size = Math.min(length, b.length - start);
       break;
     }
     offset += 8 + length + (length % 2);
   }
   const out = new ArrayBuffer(44 + size * 2);
-  const view = new DataView(out);
+  const outView = new DataView(out);
   const write = (at: number, value: string) => {
-    for (let i = 0; i < value.length; i += 1) view.setUint8(at + i, value.charCodeAt(i));
+    for (let i = 0; i < value.length; i += 1) outView.setUint8(at + i, value.charCodeAt(i));
   };
   write(0, "RIFF");
-  view.setUint32(4, 36 + size * 2, true);
+  outView.setUint32(4, 36 + size * 2, true);
   write(8, "WAVE");
   write(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, rate || 8000, true);
-  view.setUint32(28, (rate || 8000) * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
+  outView.setUint32(16, 16, true);
+  outView.setUint16(20, 1, true);
+  outView.setUint16(22, 1, true);
+  outView.setUint32(24, rate, true);
+  outView.setUint32(28, rate * 2, true);
+  outView.setUint16(32, 2, true);
+  outView.setUint16(34, 16, true);
   write(36, "data");
-  view.setUint32(40, size * 2, true);
-  for (let i = 0; i < size; i += 1) {
-    view.setInt16(44 + i * 2, mulawToLinear(binary.charCodeAt(start + i)), true);
-  }
+  outView.setUint32(40, size * 2, true);
+  for (let i = 0; i < size; i += 1) outView.setInt16(44 + i * 2, mulawToLinear(b[start + i] ?? 0), true);
   return URL.createObjectURL(new Blob([out], { type: "audio/wav" }));
-}
-
-/** A long clip plays more reliably from a blob: URL than a 15 MB data: URL. */
-function blobUrl(binary: string) {
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
 }
 
 function mulawToLinear(byte: number) {

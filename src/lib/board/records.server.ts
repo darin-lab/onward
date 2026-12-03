@@ -31,7 +31,7 @@ function ensureTables(sql: Sql) {
     await sql.query(`create table if not exists call_audio_parts (
       call_id text not null,
       part integer not null,
-      data text not null,
+      data bytea not null,
       primary key (call_id, part)
     )`);
     await sql.query(`alter table call_reflections add column if not exists ready boolean not null default true`);
@@ -106,8 +106,9 @@ export function callFromRow(row: CallRow): PhoneCall & { hasAudio: boolean } {
 }
 
 /**
- * One piece of a call's clip as base64, plus the type and how many pieces
- * there are. A clip saved before pieces existed is one piece.
+ * One piece of a call's clip as raw bytes, plus the type and how many pieces
+ * there are. A clip saved before pieces existed (a data: URL in the audio
+ * column) is one piece.
  */
 export async function callAudioPart(sql: Sql, id: string, part: number) {
   const rows = await sql.query<{ data: string; audio: string | null }>(
@@ -118,27 +119,36 @@ export async function callAudioPart(sql: Sql, id: string, part: number) {
   if (!row) return null;
   if (row.audio) {
     const match = row.audio.match(/^data:([^;]+);base64,(.*)$/s);
-    if (!match) return null;
-    return { mime: match[1] ?? "audio/wav", parts: 1, data: part === 0 ? (match[2] ?? "") : "" };
+    if (!match || part !== 0) return null;
+    return { mime: match[1] ?? "audio/wav", parts: 1, bytes: Buffer.from(match[2] ?? "", "base64") };
   }
   const meta = JSON.parse(row.data) as CallData;
-  const pieces = await sql.query<{ data: string }>(
+  const pieces = await sql.query<{ data: Uint8Array }>(
     "select data from call_audio_parts where call_id = $1 and part = $2",
     [id, part],
   );
   if (!pieces[0]) return null;
-  return { mime: meta.mime ?? "audio/wav", parts: meta.parts ?? 1, data: pieces[0].data };
+  // pg hands back a Buffer, PGLite a Uint8Array.
+  return { mime: meta.mime ?? "audio/wav", parts: meta.parts ?? 1, bytes: Buffer.from(pieces[0].data) };
+}
+
+export async function saveCallAudioPart(sql: Sql, id: string, part: number, bytes: Buffer) {
+  await sql.query(
+    `insert into call_audio_parts (call_id, part, data) values ($1, $2, $3)
+     on conflict (call_id, part) do update set data = excluded.data`,
+    [id, part, bytes],
+  );
 }
 
 /** The whole clip as bytes, for the email. Read one piece at a time. */
 export async function callAudioBytes(sql: Sql, id: string) {
   const first = await callAudioPart(sql, id, 0);
   if (!first) return null;
-  const buffers = [Buffer.from(first.data, "base64")];
+  const buffers = [first.bytes];
   for (let part = 1; part < first.parts; part += 1) {
     const piece = await callAudioPart(sql, id, part);
     if (!piece) return null;
-    buffers.push(Buffer.from(piece.data, "base64"));
+    buffers.push(piece.bytes);
   }
   return { mime: first.mime, bytes: Buffer.concat(buffers) };
 }

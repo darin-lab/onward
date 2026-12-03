@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as HallOfFameRouteImport } from './routes/hall-of-fame'
 import { Route as TrainingRouteImport } from './routes/training'
 import { Route as ApiReceiptsRouteImport } from './routes/api.receipts'
+import { Route as ApiCallAudioRouteImport } from './routes/api.call-audio'
 import { Route as DayShopIdRouteImport } from './routes/day.$shopId'
 import { Route as TTechIdRouteImport } from './routes/t.$techId'
 
@@ -36,6 +37,11 @@ const ApiReceiptsRoute = ApiReceiptsRouteImport.update({
   path: '/api/receipts',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCallAudioRoute = ApiCallAudioRouteImport.update({
+  id: '/api/call-audio',
+  path: '/api/call-audio',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DayShopIdRoute = DayShopIdRouteImport.update({
   id: '/day/$shopId',
   path: '/day/$shopId',
@@ -52,6 +58,7 @@ export interface FileRoutesByFullPath {
   '/hall-of-fame': typeof HallOfFameRoute
   '/training': typeof TrainingRoute
   '/api/receipts': typeof ApiReceiptsRoute
+  '/api/call-audio': typeof ApiCallAudioRoute
   '/day/$shopId': typeof DayShopIdRoute
   '/t/$techId': typeof TTechIdRoute
 }
@@ -60,6 +67,7 @@ export interface FileRoutesByTo {
   '/hall-of-fame': typeof HallOfFameRoute
   '/training': typeof TrainingRoute
   '/api/receipts': typeof ApiReceiptsRoute
+  '/api/call-audio': typeof ApiCallAudioRoute
   '/day/$shopId': typeof DayShopIdRoute
   '/t/$techId': typeof TTechIdRoute
 }
@@ -69,6 +77,7 @@ export interface FileRoutesById {
   '/hall-of-fame': typeof HallOfFameRoute
   '/training': typeof TrainingRoute
   '/api/receipts': typeof ApiReceiptsRoute
+  '/api/call-audio': typeof ApiCallAudioRoute
   '/day/$shopId': typeof DayShopIdRoute
   '/t/$techId': typeof TTechIdRoute
 }
@@ -79,6 +88,7 @@ export interface FileRouteTypes {
     | '/hall-of-fame'
     | '/training'
     | '/api/receipts'
+    | '/api/call-audio'
     | '/day/$shopId'
     | '/t/$techId'
   fileRoutesByTo: FileRoutesByTo
@@ -87,6 +97,7 @@ export interface FileRouteTypes {
     | '/hall-of-fame'
     | '/training'
     | '/api/receipts'
+    | '/api/call-audio'
     | '/day/$shopId'
     | '/t/$techId'
   id:
@@ -95,6 +106,7 @@ export interface FileRouteTypes {
     | '/hall-of-fame'
     | '/training'
     | '/api/receipts'
+    | '/api/call-audio'
     | '/day/$shopId'
     | '/t/$techId'
   fileRoutesById: FileRoutesById
@@ -104,6 +116,7 @@ export interface RootRouteChildren {
   HallOfFameRoute: typeof HallOfFameRoute
   TrainingRoute: typeof TrainingRoute
   ApiReceiptsRoute: typeof ApiReceiptsRoute
+  ApiCallAudioRoute: typeof ApiCallAudioRoute
   DayShopIdRoute: typeof DayShopIdRoute
   TTechIdRoute: typeof TTechIdRoute
 }
@@ -138,6 +151,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiReceiptsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/call-audio': {
+      id: '/api/call-audio'
+      path: '/api/call-audio'
+      fullPath: '/api/call-audio'
+      preLoaderRoute: typeof ApiCallAudioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/day/$shopId': {
       id: '/day/$shopId'
       path: '/day/$shopId'
@@ -160,6 +180,7 @@ const rootRouteChildren: RootRouteChildren = {
   HallOfFameRoute: HallOfFameRoute,
   TrainingRoute: TrainingRoute,
   ApiReceiptsRoute: ApiReceiptsRoute,
+  ApiCallAudioRoute: ApiCallAudioRoute,
   DayShopIdRoute: DayShopIdRoute,
   TTechIdRoute: TTechIdRoute,
 }

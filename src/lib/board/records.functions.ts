@@ -10,11 +10,11 @@ import {
 } from "@/lib/board/model";
 
 // Request and response bodies over ~4.5 MB never reach a Vercel function, so a
-// call clip moves in pieces of at most 3,000,000 base64 characters (~2.25 MB).
-// 30 minutes at 8 kHz is ~14.4 MB, about 7 pieces; 8 leaves a little room and
-// keeps the email under Gmail's 25 MB limit.
-const PART_CHARS = 3_000_000;
-const MAX_PARTS = 8;
+// call clip moves as raw bytes in pieces of at most 3 MB through
+// /api/call-audio. 30 minutes at 8 kHz is ~14.4 MB, 5 pieces; 6 leaves a
+// little room and keeps the email under Gmail's 25 MB limit.
+export const CALL_PART_BYTES = 3_000_000;
+export const CALL_MAX_PARTS = 6;
 const MIN_NOTE = 13;
 
 async function viewer() {
@@ -53,33 +53,9 @@ export const listCalls = createServerFn({ method: "GET" }).handler(async (): Pro
   return rows.map((row) => callFromRow(row));
 });
 
-/** One piece of the clip. The first answer says how many pieces there are. */
-export const getCallAudio = createServerFn({ method: "POST" })
-  .validator((input: unknown) => {
-    const data = input as { id?: unknown; part?: unknown };
-    if (typeof data?.id !== "string") throw new Error("Which call?");
-    const part = typeof data.part === "number" && Number.isInteger(data.part) ? data.part : 0;
-    if (part < 0 || part >= MAX_PARTS) throw new Error("Which piece?");
-    return { id: data.id, part };
-  })
-  .handler(async ({ data }) => {
-    const who = await viewer();
-    const sql = await sqlForRecords();
-    const rows = await sql.query<{ manager_id: string }>(
-      "select manager_id from call_reflections where id = $1",
-      [data.id],
-    );
-    const row = rows[0];
-    if (!row) return { mime: "", parts: 0, data: "" };
-    if (who.role !== "owner" && who.personId !== row.manager_id) throw new Error("Not allowed");
-    const { callAudioPart } = await import("@/lib/board/records.server");
-    const piece = await callAudioPart(sql, data.id, data.part);
-    return piece ?? { mime: "", parts: 0, data: "" };
-  });
-
 /**
  * Step 1 of 3: the call itself, hidden from the manager until finishCall.
- * Step 2 is addCallAudio once per piece; step 3 is finishCall.
+ * Step 2 is a PUT to /api/call-audio once per piece; step 3 is finishCall.
  */
 export const createCall = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
@@ -96,7 +72,7 @@ export const createCall = createServerFn({ method: "POST" })
     if (typeof data.managerId !== "string" || !data.managerId) throw new Error("Pick a manager");
     if (!question) throw new Error("Add a question");
     if (!/^audio\/[\w.+-]+$/.test(mime) || parts < 1) throw new Error("Attach a clip");
-    if (parts > MAX_PARTS) throw new Error("That clip is too large");
+    if (parts > CALL_MAX_PARTS) throw new Error("That clip is too large");
     return {
       managerId: data.managerId,
       question,
@@ -129,33 +105,6 @@ export const createCall = createServerFn({ method: "POST" })
       ],
     );
     return { ok: true as const, id };
-  });
-
-export const addCallAudio = createServerFn({ method: "POST" })
-  .validator((input: unknown) => {
-    const data = input as { id?: unknown; part?: unknown; data?: unknown };
-    const part = typeof data.part === "number" && Number.isInteger(data.part) ? data.part : -1;
-    const piece = typeof data.data === "string" ? data.data : "";
-    if (typeof data.id !== "string") throw new Error("Which call?");
-    if (part < 0 || part >= MAX_PARTS) throw new Error("Which piece?");
-    if (!piece || piece.length > PART_CHARS || !/^[A-Za-z0-9+/]*={0,2}$/.test(piece)) {
-      throw new Error("That piece of the clip is not valid");
-    }
-    return { id: data.id, part, data: piece };
-  })
-  .handler(async ({ data }) => {
-    const who = await viewer();
-    if (who.role !== "owner") throw new Error("Not allowed");
-    const sql = await sqlForRecords();
-    const rows = await sql.query<{ ready: boolean }>("select ready from call_reflections where id = $1", [data.id]);
-    if (!rows[0]) throw new Error("That call is gone");
-    if (rows[0].ready) throw new Error("That call was already sent");
-    await sql.query(
-      `insert into call_audio_parts (call_id, part, data) values ($1, $2, $3)
-       on conflict (call_id, part) do update set data = excluded.data`,
-      [data.id, data.part, data.data],
-    );
-    return { ok: true as const };
   });
 
 export const finishCall = createServerFn({ method: "POST" })
