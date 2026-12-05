@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, ThumbsUp } from "lucide-react";
 import { HabitChart, HoursChart } from "@/components/board/charts";
@@ -131,6 +132,7 @@ export function TechView({ tech }: { tech: Tech }) {
   const upcoming = nextWeekToLog(list.map((week) => week.weekStart));
   const viewer = useBoard((state) => state.viewer);
   const [reviewing, setReviewing] = useState(false);
+  const navigateHome = useNavigate();
   const canLog = canReview(viewer, tech, techs);
   const boardReady = useBoard((state) => state.boardReady);
   const canOpenUpcoming = Boolean(canLog && upcoming && upcoming !== active?.weekStart);
@@ -314,7 +316,7 @@ export function TechView({ tech }: { tech: Tech }) {
             startWeek(tech.id, weekStart);
             setPicked(weekStart);
           }}
-          onDone={() => window.history.back()}
+          onDone={() => void navigateHome({ to: "/" })}
         />
       ) : null}
       {writing && tech.kind === "manager" ? (
@@ -341,7 +343,10 @@ export function TechView({ tech }: { tech: Tech }) {
             startWeek(tech.id, weekStart);
             setPicked(weekStart);
           }}
-          onDone={() => setReviewing(false)}
+          onDone={() => {
+            setReviewing(false);
+            void navigateHome({ to: "/" });
+          }}
         />
       ) : null}
       {tech.kind === "manager" && isOwnerViewer(viewer) && !reviewing && !locked ? (
@@ -2014,8 +2019,9 @@ function ManagerSignOff({
         <p className="text-sm text-muted">Both names turn green before submit. Turning one green saves the check-in.</p>
       )}
       {savedNote ? <p className="text-sm text-muted">{savedNote}</p> : null}
-      {asking ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+      {asking && typeof document !== "undefined"
+        ? createPortal(
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div className="w-full max-w-sm rounded-md bg-surface px-6 py-6 text-center shadow-border">
             <p className="font-display text-2xl tracking-wide text-ink uppercase italic">
               is this check-in as complete as it can be?
@@ -2037,8 +2043,10 @@ function ManagerSignOff({
               </button>
             </div>
           </div>
-        </div>
-      ) : null}
+        </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
