@@ -167,7 +167,14 @@ function asWeek(input: unknown): WeekLog {
   return { ...(week as WeekLog), updatedAt: new Date().toISOString() };
 }
 
-const OWNER_TECH_FIELDS = ["billedHours", "hoursPerRepairOrder", "serviceHours", "totalRecommendations", "cars"] as const;
+const OWNER_TECH_FIELDS = [
+  "billedHours",
+  "hoursPerRepairOrder",
+  "serviceHours",
+  "totalRecommendations",
+  "cars",
+  "monthSplit",
+] as const;
 const MANAGER_TECH_FIELDS = [
   "billedNote",
   "carsNote",

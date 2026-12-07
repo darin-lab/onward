@@ -67,6 +67,20 @@ export type WeekLog = {
   snapshotAt?: string;
   /** When the manager first opened their submitted weekly review. */
   managerSeenAt?: string;
+  /**
+   * For a week that spans two months: the portion of each raw number that
+   * belongs to the first (earlier) month. The later month gets the rest.
+   * Darin or Arun only; managers and technicians never see or set this.
+   */
+  monthSplit?: MonthSplit | null;
+};
+
+/** First-month portion of the four raw numbers on a two-month week. */
+export type MonthSplit = {
+  billedHours: number | null;
+  serviceHours: number | null;
+  cars: number | null;
+  totalRecommendations: number | null;
 };
 
 export const DAY_FIELDS = [
@@ -469,7 +483,62 @@ export function blankWeek(
     scores,
     working: "",
     practice: "",
+    monthSplit: null,
   };
+}
+
+/** Does this review week cross a month boundary (Monday and Sunday in different months)? */
+export function weekSpansTwoMonths(weekStart: string) {
+  return firstMonthKey(weekStart) !== laterMonthKey(weekStart);
+}
+
+/** The earlier month a week touches: the month of its Monday. */
+export function firstMonthKey(weekStart: string) {
+  return weekStart.slice(0, 7);
+}
+
+/** The later month a week touches: the month of its Sunday. */
+export function laterMonthKey(weekStart: string) {
+  const sunday = new Date(`${weekStart}T12:00:00Z`);
+  sunday.setUTCDate(sunday.getUTCDate() + 6);
+  return sunday.toISOString().slice(0, 7);
+}
+
+/**
+ * How much of one raw number falls in a given month for this week.
+ * - A week inside one month gives its whole value to that month, nothing to others.
+ * - A two-month week with a split gives the first month the entered portion and
+ *   the later month the remainder.
+ * - A two-month week with no split yet behaves like today: the whole value counts
+ *   in the first month, so nothing changes until Darin or Arun enter the split.
+ */
+export function monthPortion(
+  week: WeekLog,
+  month: string,
+  key: "billedHours" | "serviceHours" | "cars" | "totalRecommendations",
+): number | null {
+  const total = week[key];
+  if (total == null) return null;
+  const first = firstMonthKey(week.weekStart);
+  if (!weekSpansTwoMonths(week.weekStart)) {
+    return month === first ? total : null;
+  }
+  const later = laterMonthKey(week.weekStart);
+  if (month !== first && month !== later) return null;
+  const firstPart = week.monthSplit?.[key];
+  if (firstPart == null) {
+    // No split entered: keep the whole week in the first month, as before.
+    return month === first ? total : null;
+  }
+  const bounded = Math.max(0, Math.min(firstPart, total));
+  return month === first ? bounded : Math.round((total - bounded) * 100) / 100;
+}
+
+/** Every month a week contributes numbers to (one, or two when it's split across a boundary). */
+export function weekMonths(week: WeekLog): string[] {
+  return weekSpansTwoMonths(week.weekStart)
+    ? [firstMonthKey(week.weekStart), laterMonthKey(week.weekStart)]
+    : [firstMonthKey(week.weekStart)];
 }
 
 export type RecordLine = { wins: number; losses: number; draws: number; played: number };
@@ -618,16 +687,19 @@ export function monthKey(now = new Date()) {
 export function leaderboardMonth(techs: Tech[], weeks: WeekLog[], now = new Date()) {
   const crew = new Set(techs.filter((person) => person.kind === "technician").map((person) => person.id));
   const current = monthKey(now);
-  const months = weeks
-    .filter(
-      (week) =>
-        crew.has(week.techId) &&
-        (week.billedHours != null || week.recsPerVehicle != null) &&
-        week.weekStart.slice(0, 7) <= current,
-    )
-    .map((week) => week.weekStart.slice(0, 7))
-    .sort();
-  return months.at(-1) ?? current;
+  const months = new Set<string>();
+  for (const week of weeks) {
+    if (!crew.has(week.techId)) continue;
+    for (const month of weekMonths(week)) {
+      if (month > current) continue;
+      const billed = monthPortion(week, month, "billedHours") ?? 0;
+      const recs = monthPortion(week, month, "totalRecommendations");
+      const recsFlat =
+        !weekSpansTwoMonths(week.weekStart) && week.recsPerVehicle != null && month === firstMonthKey(week.weekStart);
+      if (billed > 0 || (recs != null && recs > 0) || recsFlat) months.add(month);
+    }
+  }
+  return [...months].sort().at(-1) ?? current;
 }
 
 export function monthName(month: string) {
@@ -635,48 +707,56 @@ export function monthName(month: string) {
   return new Date(year ?? 2026, (number ?? 1) - 1, 1).toLocaleDateString("en-US", { month: "long" });
 }
 
+/** Every review week for this tech that contributes numbers to the month (a split week touches two). */
 export function monthWeeks(weeks: WeekLog[], techId: string, month = monthKey()) {
-  return weeksFor(weeks, techId).filter((week) => week.weekStart.startsWith(month));
+  return weeksFor(weeks, techId).filter((week) => weekMonths(week).includes(month));
 }
 
 export function monthBilledHours(weeks: WeekLog[], techId: string, month = monthKey()) {
-  const entered = monthWeeks(weeks, techId, month).filter((week) => week.billedHours != null);
-  if (entered.length === 0) return null;
-  const sum = entered.reduce((total, week) => total + (week.billedHours ?? 0), 0);
+  const parts = monthWeeks(weeks, techId, month)
+    .map((week) => monthPortion(week, month, "billedHours"))
+    .filter((value): value is number => value != null);
+  if (parts.length === 0) return null;
+  const sum = parts.reduce((total, value) => total + value, 0);
   return Math.round(sum * 100) / 100;
 }
 
 export function monthRecsPerVehicle(weeks: WeekLog[], techId: string, month = monthKey()) {
-  const entered = monthWeeks(weeks, techId, month).filter((week) => week.recsPerVehicle != null);
-  if (entered.length === 0) return null;
-  const withCars = entered.filter((week) => (week.cars ?? 0) > 0);
-  if (withCars.length > 0) {
-    const cars = withCars.reduce((total, week) => total + (week.cars ?? 0), 0);
-    const dollars = withCars.reduce(
-      (total, week) => total + (week.recsPerVehicle ?? 0) * (week.cars ?? 0),
-      0,
-    );
-    if (cars > 0) return Math.round((dollars / cars) * 100) / 100;
+  const touching = monthWeeks(weeks, techId, month).filter(
+    (week) => week.recsPerVehicle != null || week.totalRecommendations != null,
+  );
+  if (touching.length === 0) return null;
+  let dollars = 0;
+  let cars = 0;
+  for (const week of touching) {
+    const car = monthPortion(week, month, "cars") ?? 0;
+    const rec = monthPortion(week, month, "totalRecommendations");
+    // A week with cars: recommendations per vehicle × its cars, or the recs total straight.
+    dollars += rec != null ? rec : (week.recsPerVehicle ?? 0) * car;
+    cars += car;
   }
-  const average = entered.reduce((total, week) => total + (week.recsPerVehicle ?? 0), 0) / entered.length;
+  if (cars > 0) return Math.round((dollars / cars) * 100) / 100;
+  const average = touching.reduce((total, week) => total + (week.recsPerVehicle ?? 0), 0) / touching.length;
   return Math.round(average * 100) / 100;
 }
 
 /**
  * Hours per repair order for the month: all billed hours ÷ all repair orders.
- * Each week's repair orders are its billed hours ÷ its BH/RO, so a busy week
- * counts for more than a slow one.
+ * Each week's repair orders are its billed hours ÷ its BH/RO; on a split week the
+ * orders are prorated to the month by that month's share of the billed hours.
  */
 export function monthHoursPerRo(weeks: WeekLog[], techId: string, month = monthKey()) {
-  const entered = monthWeeks(weeks, techId, month).filter(
+  const touching = monthWeeks(weeks, techId, month).filter(
     (week) => week.billedHours != null && (week.hoursPerRepairOrder ?? 0) > 0,
   );
-  if (entered.length === 0) return null;
-  const hours = entered.reduce((total, week) => total + (week.billedHours ?? 0), 0);
-  const orders = entered.reduce(
-    (total, week) => total + (week.billedHours ?? 0) / (week.hoursPerRepairOrder ?? 1),
-    0,
-  );
+  let hours = 0;
+  let orders = 0;
+  for (const week of touching) {
+    const billed = monthPortion(week, month, "billedHours");
+    if (billed == null) continue;
+    hours += billed;
+    orders += billed / (week.hoursPerRepairOrder ?? 1);
+  }
   if (orders <= 0) return null;
   return Math.round((hours / orders) * 100) / 100;
 }

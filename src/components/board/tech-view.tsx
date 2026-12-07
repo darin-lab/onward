@@ -38,7 +38,12 @@ import {
   unreadReview,
   weekRangeLabel,
   weekRelation,
+  weekSpansTwoMonths,
+  firstMonthKey,
+  laterMonthKey,
+  monthName,
   weeksFor,
+  type MonthSplit,
   type Tech,
   type WeekLog,
 } from "@/lib/board/model";
@@ -829,6 +834,7 @@ function WeekWork({
   const techs = useBoard((state) => state.techs);
   const weeks = useBoard((state) => state.weeks);
   const upsertWeek = useBoard((state) => state.upsertWeek);
+  const viewer = useBoard((state) => state.viewer);
   const ranks = peerRanks(techs, weeks, week.weekStart, week.techId);
   return (
     <>
@@ -1057,6 +1063,9 @@ function WeekWork({
       </p>
       {detail ? <Boomerangs week={week} writing={editNotes} /> : null}
     </Card>
+    {editNumbers && isOwnerViewer(viewer) && weekSpansTwoMonths(week.weekStart) ? (
+      <MonthSplitCard week={week} onChange={(monthSplit) => upsertWeek({ ...week, monthSplit })} />
+    ) : null}
     {editNumbers || editService || editNotes ? null : (
       <Card className="mt-6">
         <h2 className="text-lg font-semibold text-ink">Billed Hours</h2>
@@ -1070,6 +1079,75 @@ function WeekWork({
       </Card>
     )}
     </>
+  );
+}
+
+/**
+ * Owner-only. On a week that runs across a month boundary, Darin or Arun enter
+ * how much of each number happened in the earlier month; the rest counts in the
+ * later month. Managers and technicians never see this.
+ */
+function MonthSplitCard({ week, onChange }: { week: WeekLog; onChange: (split: MonthSplit) => void }) {
+  const firstName = monthName(firstMonthKey(week.weekStart));
+  const laterName = monthName(laterMonthKey(week.weekStart));
+  const split: MonthSplit = {
+    billedHours: week.monthSplit?.billedHours ?? null,
+    serviceHours: week.monthSplit?.serviceHours ?? null,
+    cars: week.monthSplit?.cars ?? null,
+    totalRecommendations: week.monthSplit?.totalRecommendations ?? null,
+  };
+  const rows: { key: keyof MonthSplit; label: string; max: number; money?: boolean; whole?: boolean }[] = [
+    { key: "billedHours", label: "Billed hours", max: 80 },
+    { key: "serviceHours", label: "Service hours", max: 120 },
+    { key: "cars", label: "Cars", max: 60, whole: true },
+    { key: "totalRecommendations", label: "Total recommendations", max: 100000, money: true },
+  ];
+  const fmt = (value: number, money?: boolean) => (money ? formatMoney(value) : formatHours(value));
+  return (
+    <Card className="mt-6 border border-[#e2b33c]/40">
+      <h2 className="font-display text-lg text-[#e2b33c] uppercase italic">Month split</h2>
+      <p className="mt-1 text-sm text-muted">
+        This week runs from {firstName} into {laterName}. Enter the {firstName} share of each number; the rest
+        counts in {laterName}. Only you and Arun see this.
+      </p>
+      <div className="mt-4 space-y-4">
+        {rows.map((row) => {
+          const total = week[row.key] as number | null;
+          const firstPart = split[row.key];
+          const bounded = firstPart == null || total == null ? null : Math.max(0, Math.min(firstPart, total));
+          const later = total == null || bounded == null ? null : Math.round((total - bounded) * 100) / 100;
+          return (
+            <div key={row.key}>
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-sm text-ink">{row.label}</p>
+                <p className="text-xs text-muted">Week total {total == null ? "—" : fmt(total, row.money)}</p>
+              </div>
+              <div className="mt-2 flex items-center gap-3">
+                <div className="flex-1">
+                  <DecimalField
+                    key={`${week.weekStart}-split-${row.key}`}
+                    id={`split-${row.key}`}
+                    label={`${firstName} share`}
+                    value={firstPart}
+                    max={row.max}
+                    onCommit={(next) => {
+                      const value = next == null ? null : row.whole ? Math.round(next) : next;
+                      onChange({ ...split, [row.key]: value });
+                    }}
+                  />
+                </div>
+                <p className="w-40 shrink-0 text-right text-sm text-muted">
+                  {laterName}: <span className="text-ink">{later == null ? "—" : fmt(later, row.money)}</span>
+                </p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-4 text-xs text-muted">
+        A blank share leaves the whole week in {firstName}, as before.
+      </p>
+    </Card>
   );
 }
 
