@@ -20,7 +20,7 @@ const money = (value: number | null | undefined) =>
   value == null ? "—" : value.toLocaleString("en-US", { style: "currency", currency: "USD" });
 
 /**
- * A technician review the manager just locked ("I am for reals"), emailed at
+ * A technician review the manager just locked ("Are you sure?" → Yes), emailed at
  * that moment to Darin, Arun, the manager who sent it, and the technician when
  * the board has an email for them.
  */
