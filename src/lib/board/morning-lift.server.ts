@@ -477,7 +477,7 @@ export async function runMorningLift(now = new Date(), force = false) {
   if (claimed.length === 0) return { ok: true, skipped: "already sent today", day: clock.day };
 
   const { lift, people } = await gather(sql, now);
-  const subject = SUBJECT;
+  const subject = `${SUBJECT} · ${shortDate(lift.sendDay)}`;
   let sent = 0;
   const failed: string[] = [];
   for (const letter of letters(lift, people)) {
@@ -505,7 +505,7 @@ export async function testMorningLift(ownerId: "darin" | "arun", now = new Date(
   const { getSql } = await import("@/lib/db");
   const sql = await getSql();
   const { lift, people } = await gather(sql, now);
-  const subject = `[Test] ${SUBJECT}`;
+  const subject = `[Test] ${SUBJECT} · ${shortDate(lift.sendDay)}`;
   const manager = people.find((p) => p.kind === "manager");
   const tech = people.find((p) => p.kind === "technician" && lift.techs.some((row) => row.id === p.id && row.lastWeek != null)) ??
     people.find((p) => p.kind === "technician");
