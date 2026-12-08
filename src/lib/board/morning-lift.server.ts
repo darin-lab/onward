@@ -476,8 +476,11 @@ function letters(lift: Lift, people: Tech[]): Letter[] {
   for (const person of people.filter((p) => p.kind === "manager")) {
     add(person.email || SHOP_EMAILS[person.shopId] || "", person.name, managerMail(lift, person.name, person.shopId));
   }
-  for (const tech of people.filter((p) => p.kind === "technician")) {
-    if (tech.email) add(tech.email, tech.name, techMail(lift, tech));
+  // Technicians get their copy on Mondays only; managers, Darin and Arun every work day.
+  if (asDate(lift.sendDay).getUTCDay() === 1) {
+    for (const tech of people.filter((p) => p.kind === "technician")) {
+      if (tech.email) add(tech.email, tech.name, techMail(lift, tech));
+    }
   }
   return out;
 }
