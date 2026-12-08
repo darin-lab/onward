@@ -3,6 +3,8 @@ import { createFileRoute } from "@tanstack/react-router";
 // The Morning Lift (6:45 AM email on work days).
 //   Vercel cron, twice a day (13:45 and 14:45 UTC): sends once at 6 AM Pacific.
 //   Vercel cron in the evening (?check=1): emails Darin if the day's send failed.
+//   Darin or Arun, signed in, opening /api/morning-lift?send=1: today's email to
+//   everyone now (once per day, so it never doubles up with the scheduled send).
 //   Darin or Arun, signed in, opening /api/morning-lift?test=1: a test copy to
 //   their own inbox only.
 
@@ -25,6 +27,21 @@ export const Route = createFileRoute("/api/morning-lift")({
     handlers: {
       GET: async ({ request }) => {
         const url = new URL(request.url);
+        if (url.searchParams.get("send")) {
+          // Darin or Arun, signed in: send today's email to everyone right now.
+          // Still once per day: if today already went out, nothing is sent again.
+          const { currentViewer } = await import("@/lib/board/darin.server");
+          const viewer = await currentViewer().catch(() => null);
+          if (viewer?.role !== "owner") {
+            return new Response("Sign in to Driven Onward as Darin or Arun first, then open this link again.", {
+              status: 403,
+            });
+          }
+          const { runMorningLift } = await import("@/lib/board/morning-lift.server");
+          const result = await runMorningLift(new Date(), true).catch((error) => ({ ok: false, reason: String(error) }));
+          console.log("[morning-lift] send now", viewer.personId, JSON.stringify(result));
+          return Response.json(result, { status: result.ok ? 200 : 500 });
+        }
         if (url.searchParams.get("test")) {
           const { currentViewer } = await import("@/lib/board/darin.server");
           const viewer = await currentViewer().catch(() => null);
