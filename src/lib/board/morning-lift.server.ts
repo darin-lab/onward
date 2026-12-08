@@ -143,7 +143,7 @@ async function readSales(report: string): Promise<{ sales: SalesRow[]; cash: Sal
         wtd: valueOf(week, key, shop.name),
         mtd: valueOf(month, key, shop.name),
       }));
-    // Cash/check/cards: the dashboard's "Cash/check" plus "Credit card" rows.
+    // Cash/Checks/Cards: the dashboard's "Cash/check" plus "Credit card" rows.
     const add = (a: number | null, b: number | null) => (a == null && b == null ? null : (a ?? 0) + (b ?? 0));
     const cash = pick("cash");
     const cards = pick("cc");
@@ -290,9 +290,9 @@ function salesBlock(lift: Lift, shopId: string | null) {
   return shopMoneyBlock(lift, shopId, lift.sales, "Sales · all shops", "sales");
 }
 
-/** Cash/check/cards for the report day only (managers' copies). */
+/** Cash/Checks/Cards for the report day only (managers' copies). */
 function cashBlock(lift: Lift, shopId: string | null) {
-  const title = "Cash/check/cards · all shops";
+  const title = "Cash/Checks/Cards · all shops";
   const rows = lift.cash;
   if (!rows) {
     return `${section(title, "")}<p style="margin:0;font-size:14px;color:${C.muted}">The dashboard didn't answer this morning, so cash/check/cards is missing from this copy.</p>`;
@@ -434,8 +434,8 @@ function textVersion(lift: Lift, greeting: string, techFirst: boolean) {
   const hrs = [`Billed hours · last week and ${lift.monthTitle}`, ...rank(lift.techs, (r) => r.lastWeek).map((r) => `${r.name} (${r.shopName}): ${hours(r.lastWeek)} · ${hours(r.month)}`)];
   const eff = [`Efficiency · ${lift.monthTitle}`, ...rank(lift.techs, (r) => r.efficiency).map((r) => `${r.name} (${r.shopName}): ${pct(r.efficiency)}`)];
   const cash = lift.cash
-    ? [`Cash/check/cards · ${dayWord(lift)}`, ...rank(lift.cash, (r) => r.day).map((r) => `${r.name}: ${money(r.day)}`)]
-    : ["Cash/check/cards: the dashboard didn't answer this morning."];
+    ? [`Cash/Checks/Cards · ${dayWord(lift)}`, ...rank(lift.cash, (r) => r.day).map((r) => `${r.name}: ${money(r.day)}`)]
+    : ["Cash/Checks/Cards: the dashboard didn't answer this morning."];
   const parts = techFirst ? [hrs, eff, sales] : [sales, cash, hrs, eff];
   return ["The Morning Lift", longDate(lift.sendDay), greeting, "", ...parts.map((p) => p.join("\n")).join("\n\n").split("\n"), "", "https://drivenonward.com"].join("\n");
 }
