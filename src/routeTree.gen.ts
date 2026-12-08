@@ -12,8 +12,9 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as HallOfFameRouteImport } from './routes/hall-of-fame'
 import { Route as TrainingRouteImport } from './routes/training'
-import { Route as ApiReceiptsRouteImport } from './routes/api.receipts'
 import { Route as ApiCallAudioRouteImport } from './routes/api.call-audio'
+import { Route as ApiMorningLiftRouteImport } from './routes/api.morning-lift'
+import { Route as ApiReceiptsRouteImport } from './routes/api.receipts'
 import { Route as DayShopIdRouteImport } from './routes/day.$shopId'
 import { Route as TTechIdRouteImport } from './routes/t.$techId'
 
@@ -32,14 +33,19 @@ const TrainingRoute = TrainingRouteImport.update({
   path: '/training',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiReceiptsRoute = ApiReceiptsRouteImport.update({
-  id: '/api/receipts',
-  path: '/api/receipts',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiCallAudioRoute = ApiCallAudioRouteImport.update({
   id: '/api/call-audio',
   path: '/api/call-audio',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMorningLiftRoute = ApiMorningLiftRouteImport.update({
+  id: '/api/morning-lift',
+  path: '/api/morning-lift',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiReceiptsRoute = ApiReceiptsRouteImport.update({
+  id: '/api/receipts',
+  path: '/api/receipts',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DayShopIdRoute = DayShopIdRouteImport.update({
@@ -57,8 +63,9 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/hall-of-fame': typeof HallOfFameRoute
   '/training': typeof TrainingRoute
-  '/api/receipts': typeof ApiReceiptsRoute
   '/api/call-audio': typeof ApiCallAudioRoute
+  '/api/morning-lift': typeof ApiMorningLiftRoute
+  '/api/receipts': typeof ApiReceiptsRoute
   '/day/$shopId': typeof DayShopIdRoute
   '/t/$techId': typeof TTechIdRoute
 }
@@ -66,8 +73,9 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/hall-of-fame': typeof HallOfFameRoute
   '/training': typeof TrainingRoute
-  '/api/receipts': typeof ApiReceiptsRoute
   '/api/call-audio': typeof ApiCallAudioRoute
+  '/api/morning-lift': typeof ApiMorningLiftRoute
+  '/api/receipts': typeof ApiReceiptsRoute
   '/day/$shopId': typeof DayShopIdRoute
   '/t/$techId': typeof TTechIdRoute
 }
@@ -76,8 +84,9 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/hall-of-fame': typeof HallOfFameRoute
   '/training': typeof TrainingRoute
-  '/api/receipts': typeof ApiReceiptsRoute
   '/api/call-audio': typeof ApiCallAudioRoute
+  '/api/morning-lift': typeof ApiMorningLiftRoute
+  '/api/receipts': typeof ApiReceiptsRoute
   '/day/$shopId': typeof DayShopIdRoute
   '/t/$techId': typeof TTechIdRoute
 }
@@ -87,8 +96,9 @@ export interface FileRouteTypes {
     | '/'
     | '/hall-of-fame'
     | '/training'
-    | '/api/receipts'
     | '/api/call-audio'
+    | '/api/morning-lift'
+    | '/api/receipts'
     | '/day/$shopId'
     | '/t/$techId'
   fileRoutesByTo: FileRoutesByTo
@@ -96,8 +106,9 @@ export interface FileRouteTypes {
     | '/'
     | '/hall-of-fame'
     | '/training'
-    | '/api/receipts'
     | '/api/call-audio'
+    | '/api/morning-lift'
+    | '/api/receipts'
     | '/day/$shopId'
     | '/t/$techId'
   id:
@@ -105,8 +116,9 @@ export interface FileRouteTypes {
     | '/'
     | '/hall-of-fame'
     | '/training'
-    | '/api/receipts'
     | '/api/call-audio'
+    | '/api/morning-lift'
+    | '/api/receipts'
     | '/day/$shopId'
     | '/t/$techId'
   fileRoutesById: FileRoutesById
@@ -115,8 +127,9 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   HallOfFameRoute: typeof HallOfFameRoute
   TrainingRoute: typeof TrainingRoute
-  ApiReceiptsRoute: typeof ApiReceiptsRoute
   ApiCallAudioRoute: typeof ApiCallAudioRoute
+  ApiMorningLiftRoute: typeof ApiMorningLiftRoute
+  ApiReceiptsRoute: typeof ApiReceiptsRoute
   DayShopIdRoute: typeof DayShopIdRoute
   TTechIdRoute: typeof TTechIdRoute
 }
@@ -144,18 +157,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TrainingRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/receipts': {
-      id: '/api/receipts'
-      path: '/api/receipts'
-      fullPath: '/api/receipts'
-      preLoaderRoute: typeof ApiReceiptsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/call-audio': {
       id: '/api/call-audio'
       path: '/api/call-audio'
       fullPath: '/api/call-audio'
       preLoaderRoute: typeof ApiCallAudioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/morning-lift': {
+      id: '/api/morning-lift'
+      path: '/api/morning-lift'
+      fullPath: '/api/morning-lift'
+      preLoaderRoute: typeof ApiMorningLiftRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/receipts': {
+      id: '/api/receipts'
+      path: '/api/receipts'
+      fullPath: '/api/receipts'
+      preLoaderRoute: typeof ApiReceiptsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/day/$shopId': {
@@ -179,8 +199,9 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   HallOfFameRoute: HallOfFameRoute,
   TrainingRoute: TrainingRoute,
-  ApiReceiptsRoute: ApiReceiptsRoute,
   ApiCallAudioRoute: ApiCallAudioRoute,
+  ApiMorningLiftRoute: ApiMorningLiftRoute,
+  ApiReceiptsRoute: ApiReceiptsRoute,
   DayShopIdRoute: DayShopIdRoute,
   TTechIdRoute: TTechIdRoute,
 }

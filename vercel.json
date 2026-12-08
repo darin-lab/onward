@@ -4,6 +4,18 @@
     {
       "path": "/api/receipts",
       "schedule": "0 5 * * *"
+    },
+    {
+      "path": "/api/morning-lift",
+      "schedule": "45 13 * * 1-4"
+    },
+    {
+      "path": "/api/morning-lift",
+      "schedule": "45 14 * * 1-4"
+    },
+    {
+      "path": "/api/morning-lift?check=1",
+      "schedule": "30 4 * * 2-5"
     }
   ]
 }
