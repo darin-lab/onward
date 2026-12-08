@@ -275,15 +275,15 @@ function salesBlock(lift: Lift, shopId: string | null) {
   if (!lift.sales) {
     return `${section("Sales · all shops", "")}<p style="margin:0;font-size:14px;color:${C.muted}">The dashboard didn't answer this morning, so sales are missing from this copy.</p>`;
   }
-  const list = rank(lift.sales, (row) => row.day);
+  const list = rank(lift.sales, (row) => row.mtd);
   const max = (key: "day" | "wtd" | "mtd") => Math.max(...lift.sales!.map((row) => row[key] ?? -Infinity));
   const lead = { day: max("day"), wtd: max("wtd"), mtd: max("mtd") };
   const body = list
     .map((row, index) => {
       const mine = row.id === shopId;
-      const tag = mine ? "Your shop" : index === 0 && row.day != null ? `Top shop ${lift.dayLabel === "Yesterday" ? "yesterday" : `on ${lift.dayLabel}`}` : "";
+      const tag = mine ? "Your shop" : index === 0 && row.mtd != null ? "Top shop this month" : "";
       const name = `<div style="font-weight:600">${escapeHtml(row.name)}</div>${tag ? `<div style="font-size:12px;color:${C.muted}">${tag}</div>` : ""}`;
-      return `<tr style="${rowStyle(mine)}">${rankCell(row.day == null ? null : index + 1, mine)}${td(name)}${td(money(row.day), numCell(row.day === lead.day), "right")}${td(money(row.wtd), numCell(row.wtd === lead.wtd), "right")}${td(money(row.mtd), numCell(row.mtd === lead.mtd), "right")}</tr>`;
+      return `<tr style="${rowStyle(mine)}">${rankCell(row.mtd == null ? null : index + 1, mine)}${td(name)}${td(money(row.day), numCell(row.day === lead.day), "right")}${td(money(row.wtd), numCell(row.wtd === lead.wtd), "right")}${td(money(row.mtd), numCell(row.mtd === lead.mtd), "right")}</tr>`;
     })
     .join("");
   const sum = (key: "day" | "wtd" | "mtd") => lift.sales!.reduce((total, row) => total + (row[key] ?? 0), 0);
@@ -291,7 +291,7 @@ function salesBlock(lift: Lift, shopId: string | null) {
   return (
     section("Sales · all shops", "") +
     table(th("#") + th("Shop") + th(escapeHtml(lift.dayLabel), "right") + th("Week to date", "right") + th("Month to date", "right"), body + total) +
-    note(`Ranked by ${dayWord(lift)}'s sales. Gold marks the leader in each column.`)
+    note("Ranked by month-to-date sales. Gold marks the leader in each column.")
   );
 }
 
@@ -386,7 +386,7 @@ ${icon}
 
 function textVersion(lift: Lift, greeting: string, techFirst: boolean) {
   const sales = lift.sales
-    ? ["Sales · all shops", ...rank(lift.sales, (r) => r.day).map((r) => `${r.name}: ${money(r.day)} ${dayWord(lift)} · ${money(r.wtd)} week · ${money(r.mtd)} month`)]
+    ? ["Sales · all shops", ...rank(lift.sales, (r) => r.mtd).map((r) => `${r.name}: ${money(r.day)} ${dayWord(lift)} · ${money(r.wtd)} week · ${money(r.mtd)} month`)]
     : ["Sales: the dashboard didn't answer this morning."];
   const hrs = [`Billed hours · last week and ${lift.monthTitle}`, ...rank(lift.techs, (r) => r.lastWeek).map((r) => `${r.name} (${r.shopName}): ${hours(r.lastWeek)} · ${hours(r.month)}`)];
   const eff = [`Efficiency · ${lift.monthTitle}`, ...rank(lift.techs, (r) => r.efficiency).map((r) => `${r.name} (${r.shopName}): ${pct(r.efficiency)}`)];
