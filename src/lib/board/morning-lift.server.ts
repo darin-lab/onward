@@ -351,9 +351,8 @@ function hoursBlock(lift: Lift, isMine: (row: TechRow) => boolean, youMark: bool
     })
     .join("");
   return (
-    section("Billed hours · by technician", `Last week (${lift.lastWeekLabel}) and ${lift.monthTitle}, from tech check-ins`) +
-    table(th("#") + th("Technician") + th("Last week", "right") + th(escapeHtml(lift.monthTitle), "right"), body) +
-    note("Ranked by last week. Last week is green at or above the 40-hour goal, red below. Gold marks the month leader.")
+    section("Billed hours · by technician", "") +
+    table(th("#") + th("Technician") + th("Last week", "right") + th(escapeHtml(lift.monthTitle), "right"), body)
   );
 }
 
