@@ -42,6 +42,20 @@ export const Route = createFileRoute("/api/morning-lift")({
           console.log("[morning-lift] send now", viewer.personId, JSON.stringify(result));
           return Response.json(result, { status: result.ok ? 200 : 500 });
         }
+        if (url.searchParams.get("owners")) {
+          // Darin or Arun, signed in: today's copy to Darin and Arun only.
+          const { currentViewer } = await import("@/lib/board/darin.server");
+          const viewer = await currentViewer().catch(() => null);
+          if (viewer?.role !== "owner") {
+            return new Response("Sign in to Driven Onward as Darin or Arun first, then open this link again.", {
+              status: 403,
+            });
+          }
+          const { ownersMorningLift } = await import("@/lib/board/morning-lift.server");
+          const result = await ownersMorningLift().catch((error) => ({ ok: false, reason: String(error) }));
+          console.log("[morning-lift] owners", viewer.personId, JSON.stringify(result));
+          return Response.json(result, { status: result.ok ? 200 : 500 });
+        }
         if (url.searchParams.get("test")) {
           const { currentViewer } = await import("@/lib/board/darin.server");
           const viewer = await currentViewer().catch(() => null);

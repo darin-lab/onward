@@ -536,6 +536,26 @@ export async function testMorningLift(ownerId: "darin" | "arun", now = new Date(
   return { ok: true, sent: copies.length, to: owner.email, recipients: letters(lift, people).map((l) => `${l.who} <${l.to}>`) };
 }
 
+/**
+ * Darin and Arun only: today's owner copy (no shop highlighted) to both of them
+ * right now. Does not count as the day's send and goes to no one else.
+ */
+export async function ownersMorningLift(now = new Date()) {
+  const mail = await transport();
+  if (!mail) return { ok: false, reason: "email not configured" };
+  const { getSql } = await import("@/lib/db");
+  const sql = await getSql();
+  const { lift } = await gather(sql, now);
+  const subject = `${SUBJECT} · ${shortDate(lift.sendDay)}`;
+  const sent: string[] = [];
+  for (const owner of owners) {
+    const copy = managerMail(lift, owner.name, null);
+    await mail.mailer.sendMail({ from: `The Morning Lift <${mail.user}>`, to: owner.email, subject, html: copy.html, text: copy.text });
+    sent.push(owner.email);
+  }
+  return { ok: true, sent };
+}
+
 /** Evening check (from the nightly cron): tell Darin if today's work-day email never went out. */
 export async function morningLiftWatchdog(now = new Date()) {
   const clock = pacificNow(now);
