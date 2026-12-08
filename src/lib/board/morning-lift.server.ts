@@ -37,6 +37,7 @@ const SHOP_EMAILS: Record<string, string> = {
   "san-jose": "sanjose@drivenautocare.com",
 };
 
+const SUBJECT = "The Morning Lift - Driven Auto Care";
 const WORK_DAYS = ["Mon", "Tue", "Wed", "Thu"];
 const SEND_HOUR = 6;
 
@@ -476,7 +477,7 @@ export async function runMorningLift(now = new Date(), force = false) {
   if (claimed.length === 0) return { ok: true, skipped: "already sent today", day: clock.day };
 
   const { lift, people } = await gather(sql, now);
-  const subject = `The Morning Lift · ${shortDate(lift.sendDay)}`;
+  const subject = SUBJECT;
   let sent = 0;
   const failed: string[] = [];
   for (const letter of letters(lift, people)) {
@@ -504,7 +505,7 @@ export async function testMorningLift(ownerId: "darin" | "arun", now = new Date(
   const { getSql } = await import("@/lib/db");
   const sql = await getSql();
   const { lift, people } = await gather(sql, now);
-  const subject = `[Test] The Morning Lift · ${shortDate(lift.sendDay)}`;
+  const subject = `[Test] ${SUBJECT}`;
   const manager = people.find((p) => p.kind === "manager");
   const tech = people.find((p) => p.kind === "technician" && lift.techs.some((row) => row.id === p.id && row.lastWeek != null)) ??
     people.find((p) => p.kind === "technician");
