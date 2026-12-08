@@ -103,7 +103,7 @@ export type Lift = {
   monthTitle: string;
   lastWeekLabel: string;
   sales: SalesRow[] | null;
-  /** Cash and check payments (dashboard "cash"), managers' copies only. */
+  /** Cash/check plus credit card payments (dashboard "cash" + "cc"), managers' copies only. */
   cash: SalesRow[] | null;
   techs: TechRow[];
 };
@@ -143,7 +143,17 @@ async function readSales(report: string): Promise<{ sales: SalesRow[]; cash: Sal
         wtd: valueOf(week, key, shop.name),
         mtd: valueOf(month, key, shop.name),
       }));
-    return { sales: pick("sales"), cash: pick("cash") };
+    // Cash/check/cards: the dashboard's "Cash/check" plus "Credit card" rows.
+    const add = (a: number | null, b: number | null) => (a == null && b == null ? null : (a ?? 0) + (b ?? 0));
+    const cash = pick("cash");
+    const cards = pick("cc");
+    const payments = cash.map((row, i) => ({
+      ...row,
+      day: add(row.day, cards[i].day),
+      wtd: add(row.wtd, cards[i].wtd),
+      mtd: add(row.mtd, cards[i].mtd),
+    }));
+    return { sales: pick("sales"), cash: payments };
   } catch (error) {
     console.error("[morning-lift] dashboard", error);
     return null;
@@ -280,12 +290,12 @@ function salesBlock(lift: Lift, shopId: string | null) {
   return shopMoneyBlock(lift, shopId, lift.sales, "Sales · all shops", "sales");
 }
 
-/** Cash/check for the report day only (managers' copies). */
+/** Cash/check/cards for the report day only (managers' copies). */
 function cashBlock(lift: Lift, shopId: string | null) {
-  const title = "Cash collected · all shops";
+  const title = "Cash/check/cards · all shops";
   const rows = lift.cash;
   if (!rows) {
-    return `${section(title, "")}<p style="margin:0;font-size:14px;color:${C.muted}">The dashboard didn't answer this morning, so cash collected is missing from this copy.</p>`;
+    return `${section(title, "")}<p style="margin:0;font-size:14px;color:${C.muted}">The dashboard didn't answer this morning, so cash/check/cards is missing from this copy.</p>`;
   }
   const list = rank(rows, (row) => row.day);
   const lead = Math.max(...rows.map((row) => row.day ?? -Infinity));
@@ -300,7 +310,7 @@ function cashBlock(lift: Lift, shopId: string | null) {
   const total = rows.reduce((sum, row) => sum + (row.day ?? 0), 0);
   const totalRow = `<tr style="background:#111113;color:#ffffff;font-weight:700"><td style="padding:11px 10px"></td><td style="padding:11px 10px;font-size:14px">All shops</td><td style="padding:11px 10px;text-align:right;font-size:14px">${money(total)}</td></tr>`;
   return (
-    section(title, `Cash and check payments ${verb(lift)}, from the shop dashboard`) +
+    section(title, `Cash, check and credit card payments ${verb(lift)}, from the shop dashboard`) +
     table(th("#") + th("Shop") + th(escapeHtml(lift.dayLabel), "right"), body + totalRow)
   );
 }
@@ -425,8 +435,8 @@ function textVersion(lift: Lift, greeting: string, techFirst: boolean) {
   const hrs = [`Billed hours · last week and ${lift.monthTitle}`, ...rank(lift.techs, (r) => r.lastWeek).map((r) => `${r.name} (${r.shopName}): ${hours(r.lastWeek)} · ${hours(r.month)}`)];
   const eff = [`Efficiency · ${lift.monthTitle}`, ...rank(lift.techs, (r) => r.efficiency).map((r) => `${r.name} (${r.shopName}): ${pct(r.efficiency)}`)];
   const cash = lift.cash
-    ? [`Cash collected · ${dayWord(lift)}`, ...rank(lift.cash, (r) => r.day).map((r) => `${r.name}: ${money(r.day)}`)]
-    : ["Cash collected: the dashboard didn't answer this morning."];
+    ? [`Cash/check/cards · ${dayWord(lift)}`, ...rank(lift.cash, (r) => r.day).map((r) => `${r.name}: ${money(r.day)}`)]
+    : ["Cash/check/cards: the dashboard didn't answer this morning."];
   const parts = techFirst ? [hrs, eff, sales] : [sales, cash, hrs, eff];
   return ["The Morning Lift", longDate(lift.sendDay), greeting, "", ...parts.map((p) => p.join("\n")).join("\n\n").split("\n"), "", "https://drivenonward.com"].join("\n");
 }
