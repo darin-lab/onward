@@ -310,7 +310,7 @@ function cashBlock(lift: Lift, shopId: string | null) {
   const total = rows.reduce((sum, row) => sum + (row.day ?? 0), 0);
   const totalRow = `<tr style="background:#111113;color:#ffffff;font-weight:700"><td style="padding:11px 10px"></td><td style="padding:11px 10px;font-size:14px">All shops</td><td style="padding:11px 10px;text-align:right;font-size:14px">${money(total)}</td></tr>`;
   return (
-    section(title, `Cash, check and credit card payments ${verb(lift)}, from the shop dashboard`) +
+    section(title, "") +
     table(th("#") + th("Shop") + th(escapeHtml(lift.dayLabel), "right"), body + totalRow)
   );
 }
