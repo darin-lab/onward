@@ -280,8 +280,29 @@ function salesBlock(lift: Lift, shopId: string | null) {
   return shopMoneyBlock(lift, shopId, lift.sales, "Sales · all shops", "sales");
 }
 
+/** Cash/check for the report day only (managers' copies). */
 function cashBlock(lift: Lift, shopId: string | null) {
-  return shopMoneyBlock(lift, shopId, lift.cash, "Cash collected · all shops", "cash collected");
+  const title = "Cash collected · all shops";
+  const rows = lift.cash;
+  if (!rows) {
+    return `${section(title, "")}<p style="margin:0;font-size:14px;color:${C.muted}">The dashboard didn't answer this morning, so cash collected is missing from this copy.</p>`;
+  }
+  const list = rank(rows, (row) => row.day);
+  const lead = Math.max(...rows.map((row) => row.day ?? -Infinity));
+  const body = list
+    .map((row, index) => {
+      const mine = row.id === shopId;
+      const name = `<div style="font-weight:600">${escapeHtml(row.name)}</div>${mine ? `<div style="font-size:12px;color:${C.muted}">Your shop</div>` : ""}`;
+      const isLead = row.day != null && row.day > 0 && row.day === lead;
+      return `<tr style="${rowStyle(mine)}">${rankCell(row.day == null || row.day <= 0 ? null : index + 1, mine)}${td(name)}${td(money(row.day), numCell(isLead), "right")}</tr>`;
+    })
+    .join("");
+  const total = rows.reduce((sum, row) => sum + (row.day ?? 0), 0);
+  const totalRow = `<tr style="background:#111113;color:#ffffff;font-weight:700"><td style="padding:11px 10px"></td><td style="padding:11px 10px;font-size:14px">All shops</td><td style="padding:11px 10px;text-align:right;font-size:14px">${money(total)}</td></tr>`;
+  return (
+    section(title, `Cash and check payments ${verb(lift)}, from the shop dashboard`) +
+    table(th("#") + th("Shop") + th(escapeHtml(lift.dayLabel), "right"), body + totalRow)
+  );
 }
 
 function shopMoneyBlock(lift: Lift, shopId: string | null, rows: SalesRow[] | null, title: string, noun: string) {
@@ -302,7 +323,7 @@ function shopMoneyBlock(lift: Lift, shopId: string | null, rows: SalesRow[] | nu
   const sum = (key: "day" | "wtd" | "mtd") => rows.reduce((total, row) => total + (row[key] ?? 0), 0);
   const total = `<tr style="background:#111113;color:#ffffff;font-weight:700"><td style="padding:11px 10px"></td><td style="padding:11px 10px;font-size:14px">All shops</td><td style="padding:11px 10px;text-align:right;font-size:14px">${money(sum("day"))}</td><td style="padding:11px 10px;text-align:right;font-size:14px">${money(sum("wtd"))}</td><td style="padding:11px 10px;text-align:right;font-size:14px">${money(sum("mtd"))}</td></tr>`;
   return (
-    section(title, noun === "cash collected" ? "Cash and check payments, from the shop dashboard" : "") +
+    section(title, "") +
     table(th("#") + th("Shop") + th(escapeHtml(lift.dayLabel), "right") + th("Week to date", "right") + th("Month to date", "right"), body + total) +
     note(`Ranked by month-to-date ${noun}. Gold marks the leader in each column.`)
   );
@@ -404,7 +425,7 @@ function textVersion(lift: Lift, greeting: string, techFirst: boolean) {
   const hrs = [`Billed hours · last week and ${lift.monthTitle}`, ...rank(lift.techs, (r) => r.lastWeek).map((r) => `${r.name} (${r.shopName}): ${hours(r.lastWeek)} · ${hours(r.month)}`)];
   const eff = [`Efficiency · ${lift.monthTitle}`, ...rank(lift.techs, (r) => r.efficiency).map((r) => `${r.name} (${r.shopName}): ${pct(r.efficiency)}`)];
   const cash = lift.cash
-    ? ["Cash collected · all shops", ...rank(lift.cash, (r) => r.mtd).map((r) => `${r.name}: ${money(r.day)} ${dayWord(lift)} · ${money(r.wtd)} week · ${money(r.mtd)} month`)]
+    ? [`Cash collected · ${dayWord(lift)}`, ...rank(lift.cash, (r) => r.day).map((r) => `${r.name}: ${money(r.day)}`)]
     : ["Cash collected: the dashboard didn't answer this morning."];
   const parts = techFirst ? [hrs, eff, sales] : [sales, cash, hrs, eff];
   return ["The Morning Lift", longDate(lift.sendDay), greeting, "", ...parts.map((p) => p.join("\n")).join("\n\n").split("\n"), "", "https://drivenonward.com"].join("\n");
