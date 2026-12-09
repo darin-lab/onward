@@ -305,6 +305,8 @@ const money = (value: number | null) =>
   value == null ? "—" : `$${Math.round(value).toLocaleString("en-US")}`;
 const hours = (value: number | null) => (value == null ? "—" : value.toFixed(1));
 const pct = (value: number | null) => (value == null ? "—" : `${Math.round(value)}%`);
+/** Efficiency goal, judged on the whole percent shown (99.6% shows as 100% and counts as met). */
+const metGoal = (value: number) => Math.round(value) >= 100;
 function ordinal(n: number) {
   const v = n % 100;
   if (v >= 11 && v <= 13) return `${n}th`;
@@ -458,14 +460,13 @@ function efficiencyBlock(lift: Lift, isMine: (row: TechRow) => boolean, youMark:
     .map((row, index) => {
       const mine = isMine(row);
       const name = `<div style="font-weight:600">${escapeHtml(row.name)}${mine && youMark ? " (you)" : ""}</div><div style="font-size:12px;color:${C.muted}">${escapeHtml(row.shopName)}</div>`;
-      const effStyle = row.efficiency == null ? `color:${C.muted}` : `font-weight:700;color:${row.efficiency >= 100 ? C.green : C.bad}`;
+      const effStyle = row.efficiency == null ? `color:${C.muted}` : `font-weight:700;color:${metGoal(row.efficiency) ? C.green : C.bad}`;
       return `<tr style="${rowStyle(mine)}">${rankCell(row.efficiency == null ? null : index + 1, mine)}${td(name)}${td(hours(row.month), "", "right")}${td(hours(row.service), "", "right")}${td(pct(row.efficiency), effStyle, "right")}</tr>`;
     })
     .join("");
   return (
     section("Efficiency · by technician", `${lift.monthTitle}: billed hours ÷ service hours, from tech check-ins`) +
-    table(th("#") + th("Technician") + th("Billed", "right") + th("Service", "right") + th("Efficiency", "right"), body) +
-    note("Ranked by efficiency, highest first. Green at or above the 100% goal, red below.")
+    table(th("#") + th("Technician") + th("Billed", "right") + th("Service", "right") + th("Efficiency", "right"), body)
   );
 }
 
@@ -508,7 +509,7 @@ function techCards(lift: Lift, tech: Tech) {
   return cards(
     card(`Your hours ${dayWord(lift)}`, mine?.day == null ? "—" : `${hours(mine.day)} hrs`, place((r) => r.day), true) +
       card("Hours month to date", mine?.mtd == null ? "—" : `${hours(mine.mtd)} hrs`, place((r) => r.mtd), false) +
-      card(`Efficiency ${lift.monthTitle.toLowerCase()}`, pct(eff), effPlace(), false, eff == null ? C.ink : eff >= 100 ? C.green : C.bad),
+      card(`Efficiency ${lift.monthTitle.toLowerCase()}`, pct(eff), effPlace(), false, eff == null ? C.ink : metGoal(eff) ? C.green : C.bad),
   );
 }
 
@@ -524,7 +525,7 @@ ${icon}
 <p style="margin:12px 0 0;padding-top:12px;border-top:1px solid #2c2c31;font-size:15px;line-height:1.5;color:#e6e6ea">${escapeHtml(greeting)}</p>
 </td></tr>
 <tr><td style="padding:20px 28px 8px">${body}</td></tr>
-<tr><td style="padding:18px 28px 22px;background:#f6f5f3;font-size:12px;line-height:1.5;color:${C.muted}">The Morning Lift goes out at 6:45 AM every work day. Sales and billed hours come from the shop dashboard; efficiency comes from tech check-ins. <a href="https://drivenonward.com" style="color:#c8102e">Open Driven Onward</a></td></tr>
+<tr><td style="padding:18px 28px 22px;background:#f6f5f3;font-size:12px;line-height:1.5;color:${C.muted}"><a href="https://drivenonward.com" style="color:#c8102e">Open Driven Onward</a></td></tr>
 </table></td></tr></table></body></html>`;
 }
 
