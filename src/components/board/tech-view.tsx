@@ -12,7 +12,7 @@ import { storeWeek } from "@/lib/board/shared";
 import { markReviewSeen } from "@/lib/board/board.functions";
 import { writable } from "@/lib/board/view-as";
 import { mailManagerReview } from "@/lib/board/mail-manager.functions";
-import { pullShopRange, type ShopPull } from "@/lib/board/dashboard.functions";
+import { pullShopRange, pullTechWeek, type ShopPull } from "@/lib/board/dashboard.functions";
 import {
   LEVELS,
   canReview,
@@ -836,6 +836,45 @@ function WeekWork({
   const upsertWeek = useBoard((state) => state.upsertWeek);
   const viewer = useBoard((state) => state.viewer);
   const ranks = peerRanks(techs, weeks, week.weekStart, week.techId);
+  const owner = isOwnerViewer(viewer);
+  const person = techs.find((item) => item.id === week.techId);
+  const [fromShopWare, setFromShopWare] = useState<string | null>(null);
+  // Darin or Arun opening a finished week with no numbers yet: fill billed hours,
+  // BH/RO and cars (repair orders) from Shop-Ware. Anything already typed stays.
+  useEffect(() => {
+    if (!editNumbers || !owner || !person || person.kind !== "technician") return;
+    if (week.billedHours != null || week.hoursPerRepairOrder != null || week.cars != null) return;
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+    if (today <= thursdayOf(week.weekStart)) return;
+    let live = true;
+    pullTechWeek({ data: { name: person.name, shopId: person.shopId, weekStart: week.weekStart } })
+      .then((result) => {
+        if (!live || !result.ok) return;
+        const current = storedWeek(week);
+        if (current.billedHours != null || current.hoursPerRepairOrder != null || current.cars != null) return;
+        const cars = result.ros;
+        const hoursPerRepairOrder = result.ros > 0 ? Math.round((result.billedHours / result.ros) * 100) / 100 : null;
+        useBoard.getState().upsertWeek({
+          ...current,
+          billedHours: result.billedHours,
+          hoursPerRepairOrder,
+          cars,
+          ...techFigures({
+            billedHours: result.billedHours,
+            cars,
+            totalRecommendations: current.totalRecommendations ?? null,
+            serviceHours: current.serviceHours ?? null,
+          }),
+        });
+        setFromShopWare(result.matched);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+    // Only when the week or the person changes; typed numbers are never replaced.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editNumbers, owner, person?.id, week.weekStart]);
   return (
     <>
     <Card className="mt-6">
@@ -843,6 +882,11 @@ function WeekWork({
         <p className="text-sm text-muted">Billed hours</p>
         <p className="text-xs text-muted">Goal 40</p>
       </div>
+      {fromShopWare && editNumbers ? (
+        <p className="mt-1 text-xs text-muted">
+          Billed hours, BH/RO and cars filled in from Shop-Ware ({fromShopWare}). Check them before you submit.
+        </p>
+      ) : null}
       {editNumbers ? (
         <DecimalField
           key={`${week.weekStart}-billed`}

@@ -63,6 +63,73 @@ export async function rangeRows(start: string, end: string): Promise<Row[]> {
   return data.ok.rows;
 }
 
+export type TechHourRow = { date: string; shop: string; tech: string; hours: number; ros: number };
+
+/** Billed hours and repair orders per technician per day (SW_Tech_Daily), start to end inclusive. */
+export async function techHours(start: string, end: string): Promise<TechHourRow[]> {
+  const first = await fetch(API_URL, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ fn: "getTechHours", args: [start, end], pin: PIN }),
+  });
+  const location = first.headers.get("location");
+  if (!location) throw new Error("Dashboard did not respond");
+  const second = await fetch(location);
+  const data = (await second.json()) as { ok?: { rows?: TechHourRow[] }; error?: string };
+  if (data.error || !data.ok?.rows) throw new Error(data.error || "Dashboard had no tech rows");
+  return data.ok.rows.filter((row) => row.tech && !/^no technician/i.test(row.tech));
+}
+
+const plainName = (name: string) => name.toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+
+/**
+ * The Shop-Ware name that is this board technician: same shop, same full name;
+ * failing that, the only Shop-Ware tech at that shop with the same first name.
+ */
+export function matchTechName(rows: TechHourRow[], name: string, shopName: string) {
+  const want = plainName(name);
+  if (!want) return null;
+  const atShop = [...new Set(rows.filter((row) => row.shop === shopName).map((row) => row.tech))];
+  const exact = atShop.find((tech) => plainName(tech) === want);
+  if (exact) return exact;
+  const first = want.split(" ")[0];
+  const sameFirst = atShop.filter((tech) => plainName(tech).split(" ")[0] === first);
+  return sameFirst.length === 1 ? sameFirst[0] : null;
+}
+
+/**
+ * Tech check-in prefill: a technician's billed hours and repair orders for one
+ * review week (Monday to Thursday) from Shop-Ware.
+ */
+export const pullTechWeek = createServerFn({ method: "POST" })
+  .validator((input: unknown) => {
+    const data = input as { name?: unknown; shopId?: unknown; weekStart?: unknown };
+    if (typeof data.name !== "string" || typeof data.shopId !== "string" || typeof data.weekStart !== "string") {
+      throw new Error("Need a technician and a week");
+    }
+    if (!SHOP_NAMES[data.shopId]) throw new Error("Unknown shop");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data.weekStart)) throw new Error("Need a week");
+    return { name: data.name, shopId: data.shopId, weekStart: data.weekStart };
+  })
+  .handler(async ({ data }) => {
+    const end = new Date(`${data.weekStart}T12:00:00Z`);
+    end.setUTCDate(end.getUTCDate() + 3);
+    try {
+      const rows = await techHours(data.weekStart, end.toISOString().slice(0, 10));
+      const shopName = SHOP_NAMES[data.shopId];
+      const matched = matchTechName(rows, data.name, shopName);
+      if (!matched) return { ok: false as const, reason: "no match" };
+      const mine = rows.filter((row) => row.shop === shopName && row.tech === matched);
+      if (!mine.length) return { ok: false as const, reason: "no hours" };
+      const billedHours = Math.round(mine.reduce((sum, row) => sum + row.hours, 0) * 100) / 100;
+      const ros = mine.reduce((sum, row) => sum + row.ros, 0);
+      return { ok: true as const, matched, billedHours, ros };
+    } catch (error) {
+      return { ok: false as const, reason: String(error) };
+    }
+  });
+
 export function valueOf(rows: Row[], key: string, shop: string) {
   return asNumber(rows.find((row) => row.key === key)?.values[shop]);
 }

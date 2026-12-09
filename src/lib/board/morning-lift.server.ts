@@ -96,6 +96,9 @@ export type TechRow = {
   efficiency: number | null;
 };
 
+/** Billed hours per technician from Shop-Ware (SW_Tech_Daily). */
+export type HoursRow = { name: string; shopId: string; shopName: string; day: number | null; wtd: number | null; mtd: number | null };
+
 export type Lift = {
   sendDay: string;
   report: string;
@@ -106,6 +109,8 @@ export type Lift = {
   /** Cash/check plus credit card payments (dashboard "cash" + "cc"), managers' copies only. */
   cash: SalesRow[] | null;
   techs: TechRow[];
+  /** Shop-Ware billed hours by technician: report day, week to date, month to date. */
+  hours: HoursRow[] | null;
 };
 
 async function readBoard(sql: Sql) {
@@ -160,6 +165,43 @@ async function readSales(report: string): Promise<{ sales: SalesRow[]; cash: Sal
   }
 }
 
+async function readShopWareHours(report: string): Promise<HoursRow[] | null> {
+  try {
+    const { techHours } = await import("@/lib/board/dashboard.functions");
+    const monday = mondayOf(report);
+    const monthStart = `${report.slice(0, 8)}01`;
+    const rows = await techHours(monday < monthStart ? monday : monthStart, report);
+    const byTech = new Map<string, HoursRow>();
+    for (const row of rows) {
+      const shop = SHOPS.find((item) => item.name === row.shop);
+      if (!shop) continue;
+      const key = `${shop.id}|${row.tech}`;
+      const entry = byTech.get(key) ?? { name: row.tech, shopId: shop.id, shopName: shop.name, day: null, wtd: null, mtd: null };
+      const plus = (total: number | null) => Math.round(((total ?? 0) + row.hours) * 100) / 100;
+      if (row.date === report) entry.day = plus(entry.day);
+      if (row.date >= monday) entry.wtd = plus(entry.wtd);
+      if (row.date >= monthStart) entry.mtd = plus(entry.mtd);
+      byTech.set(key, entry);
+    }
+    return [...byTech.values()].filter((row) => row.wtd != null || row.mtd != null);
+  } catch (error) {
+    console.error("[morning-lift] tech hours", error);
+    return null;
+  }
+}
+
+/** The Shop-Ware hours row that is this board technician (same shop; full name, else a unique first name). */
+function hoursRowFor(lift: Lift, tech: Tech) {
+  if (!lift.hours) return null;
+  const plain = (name: string) => name.toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+  const want = plain(tech.name);
+  const atShop = lift.hours.filter((row) => row.shopId === tech.shopId);
+  const exact = atShop.find((row) => plain(row.name) === want);
+  if (exact) return exact;
+  const first = atShop.filter((row) => plain(row.name).split(" ")[0] === want.split(" ")[0]);
+  return first.length === 1 ? first[0] : null;
+}
+
 function techRows(people: Tech[], weeks: WeekLog[], shopName: (id: string) => string, lastWeek: string, month: string) {
   return people
     .filter((person) => person.kind === "technician")
@@ -190,7 +232,7 @@ async function gather(sql: Sql, now: Date): Promise<{ lift: Lift; people: Tech[]
   const shopName = (id: string) => shops.find((shop) => shop.id === id)?.name ?? SHOPS.find((s) => s.id === id)?.name ?? id;
   const lastWeek = addDaysISO(mondayOf(sendDay), -7);
   const month = leaderboardMonth(people, weeks, now);
-  const pulled = await readSales(report);
+  const [pulled, shopWareHours] = await Promise.all([readSales(report), readShopWareHours(report)]);
   return {
     people,
     lift: {
@@ -202,6 +244,7 @@ async function gather(sql: Sql, now: Date): Promise<{ lift: Lift; people: Tech[]
       sales: pulled?.sales ?? null,
       cash: pulled?.cash ?? null,
       techs: techRows(people, weeks, shopName, lastWeek, month),
+      hours: shopWareHours,
     },
   };
 }
@@ -339,20 +382,26 @@ function shopMoneyBlock(lift: Lift, shopId: string | null, rows: SalesRow[] | nu
   );
 }
 
-function hoursBlock(lift: Lift, isMine: (row: TechRow) => boolean, youMark: boolean) {
-  const list = rank(lift.techs, (row) => row.lastWeek);
-  const monthLead = Math.max(...lift.techs.map((row) => row.month ?? -Infinity));
+function hoursBlock(lift: Lift, isMine: (row: HoursRow) => boolean, youMark: boolean) {
+  const title = "Billed hours · by technician";
+  const rows = lift.hours;
+  if (!rows) {
+    return `${section(title, "")}<p style="margin:0;font-size:14px;color:${C.muted}">Shop-Ware's technician hours didn't come through this morning.</p>`;
+  }
+  const list = rank(rows, (row) => row.mtd);
+  const lead = (key: "day" | "wtd" | "mtd") => Math.max(...rows.map((row) => row[key] ?? -Infinity));
+  const top = { day: lead("day"), wtd: lead("wtd"), mtd: lead("mtd") };
   const body = list
     .map((row, index) => {
       const mine = isMine(row);
       const name = `<div style="font-weight:600">${escapeHtml(row.name)}${mine && youMark ? " (you)" : ""}</div><div style="font-size:12px;color:${C.muted}">${escapeHtml(row.shopName)}</div>`;
-      const lastStyle = row.lastWeek == null ? `color:${C.muted}` : `font-weight:700;color:${row.lastWeek >= 40 ? C.green : C.bad}`;
-      return `<tr style="${rowStyle(mine)}">${rankCell(row.lastWeek == null ? null : index + 1, mine)}${td(name)}${td(hours(row.lastWeek), lastStyle, "right")}${td(hours(row.month), numCell(row.month != null && row.month === monthLead), "right")}</tr>`;
+      const cell = (key: "day" | "wtd" | "mtd") => td(hours(row[key]), numCell(row[key] != null && row[key] === top[key]), "right");
+      return `<tr style="${rowStyle(mine)}">${rankCell(row.mtd == null ? null : index + 1, mine)}${td(name)}${cell("day")}${cell("wtd")}${cell("mtd")}</tr>`;
     })
     .join("");
   return (
-    section("Billed hours · by technician", "") +
-    table(th("#") + th("Technician") + th("Last week", "right") + th(escapeHtml(lift.monthTitle), "right"), body)
+    section(title, "") +
+    table(th("#") + th("Technician") + th(escapeHtml(lift.dayLabel), "right") + th("Week to date", "right") + th("Month to date", "right"), body)
   );
 }
 
@@ -396,18 +445,23 @@ function shopCards(lift: Lift, shopId: string) {
   );
 }
 
-function techCards(lift: Lift, techId: string) {
-  const me = lift.techs.find((row) => row.id === techId);
-  if (!me) return "";
-  const count = lift.techs.length;
-  const place = (value: (row: TechRow) => number | null) => {
-    if (value(me) == null) return "No numbers yet";
-    return `${ordinal(rank(lift.techs, value).findIndex((row) => row.id === techId) + 1)} of ${count} techs`;
+function techCards(lift: Lift, tech: Tech) {
+  const me = lift.techs.find((row) => row.id === tech.id);
+  const mine = hoursRowFor(lift, tech);
+  const hoursRows = lift.hours ?? [];
+  const place = (value: (row: HoursRow) => number | null) => {
+    if (!mine || value(mine) == null) return "No hours yet";
+    return `${ordinal(rank(hoursRows, value).findIndex((row) => row === mine) + 1)} of ${hoursRows.length} techs`;
   };
+  const effPlace = () => {
+    if (!me || me.efficiency == null) return "No numbers yet";
+    return `${ordinal(rank(lift.techs, (r) => r.efficiency).findIndex((row) => row.id === tech.id) + 1)} of ${lift.techs.length} techs`;
+  };
+  const eff = me?.efficiency ?? null;
   return cards(
-    card("Your hours last week", me.lastWeek == null ? "—" : `${hours(me.lastWeek)} hrs`, place((r) => r.lastWeek), true, me.lastWeek == null ? C.ink : me.lastWeek >= 40 ? C.green : C.bad) +
-      card(`Hours ${lift.monthTitle.toLowerCase()}`, me.month == null ? "—" : `${hours(me.month)} hrs`, place((r) => r.month), false) +
-      card(`Efficiency ${lift.monthTitle.toLowerCase()}`, pct(me.efficiency), place((r) => r.efficiency), false, me.efficiency == null ? C.ink : me.efficiency >= 100 ? C.green : C.bad),
+    card(`Your hours ${dayWord(lift)}`, mine?.day == null ? "—" : `${hours(mine.day)} hrs`, place((r) => r.day), true) +
+      card("Hours month to date", mine?.mtd == null ? "—" : `${hours(mine.mtd)} hrs`, place((r) => r.mtd), false) +
+      card(`Efficiency ${lift.monthTitle.toLowerCase()}`, pct(eff), effPlace(), false, eff == null ? C.ink : eff >= 100 ? C.green : C.bad),
   );
 }
 
@@ -431,7 +485,9 @@ function textVersion(lift: Lift, greeting: string, techFirst: boolean) {
   const sales = lift.sales
     ? ["Sales · all shops", ...rank(lift.sales, (r) => r.mtd).map((r) => `${r.name}: ${money(r.day)} ${dayWord(lift)} · ${money(r.wtd)} week · ${money(r.mtd)} month`)]
     : ["Sales: the dashboard didn't answer this morning."];
-  const hrs = [`Billed hours · last week and ${lift.monthTitle}`, ...rank(lift.techs, (r) => r.lastWeek).map((r) => `${r.name} (${r.shopName}): ${hours(r.lastWeek)} · ${hours(r.month)}`)];
+  const hrs = lift.hours
+    ? [`Billed hours · ${dayWord(lift)} / week / month`, ...rank(lift.hours, (r) => r.mtd).map((r) => `${r.name} (${r.shopName}): ${hours(r.day)} · ${hours(r.wtd)} · ${hours(r.mtd)}`)]
+    : ["Billed hours: Shop-Ware's technician hours didn't come through this morning."];
   const eff = [`Efficiency · ${lift.monthTitle}`, ...rank(lift.techs, (r) => r.efficiency).map((r) => `${r.name} (${r.shopName}): ${pct(r.efficiency)}`)];
   const cash = lift.cash
     ? [`Cash/Checks/Cards · ${dayWord(lift)}`, ...rank(lift.cash, (r) => r.day).map((r) => `${r.name}: ${money(r.day)}`)]
@@ -446,7 +502,7 @@ function verb(lift: Lift) {
 
 export function managerMail(lift: Lift, name: string, shopId: string | null) {
   const greeting = `Good morning ${firstName(name)}. Here's where every shop and tech finished ${verb(lift)}.`;
-  const isMine = (row: TechRow) => shopId != null && row.shopId === shopId;
+  const isMine = (row: { shopId: string }) => shopId != null && row.shopId === shopId;
   const body =
     (shopId ? shopCards(lift, shopId) : "") + salesBlock(lift, shopId) + cashBlock(lift, shopId) + hoursBlock(lift, isMine, false) + efficiencyBlock(lift, isMine, false);
   return { html: page(lift, greeting, body), text: textVersion(lift, greeting, false) };
@@ -455,7 +511,9 @@ export function managerMail(lift: Lift, name: string, shopId: string | null) {
 export function techMail(lift: Lift, tech: Tech) {
   const greeting = `Good morning ${firstName(tech.name)}. Here's where every tech and shop finished. You're highlighted on the leaderboards, and so is your shop.`;
   const isMine = (row: TechRow) => row.id === tech.id;
-  const body = techCards(lift, tech.id) + hoursBlock(lift, isMine, true) + efficiencyBlock(lift, isMine, true) + salesBlock(lift, tech.shopId);
+  const mineHours = hoursRowFor(lift, tech);
+  const body =
+    techCards(lift, tech) + hoursBlock(lift, (row) => row === mineHours, true) + efficiencyBlock(lift, isMine, true) + salesBlock(lift, tech.shopId);
   return { html: page(lift, greeting, body), text: textVersion(lift, greeting, true) };
 }
 
