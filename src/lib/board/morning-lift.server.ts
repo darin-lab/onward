@@ -304,9 +304,10 @@ function escapeHtml(value: string) {
 const money = (value: number | null) =>
   value == null ? "—" : `$${Math.round(value).toLocaleString("en-US")}`;
 const hours = (value: number | null) => (value == null ? "—" : value.toFixed(1));
-const pct = (value: number | null) => (value == null ? "—" : `${Math.round(value)}%`);
-/** Efficiency goal, judged on the whole percent shown (99.6% shows as 100% and counts as met). */
-const metGoal = (value: number) => Math.round(value) >= 100;
+/** Efficiency to one decimal, the way the dashboard shows it (99.6%, not a rounded 100%). */
+const pct = (value: number | null) => (value == null ? "—" : `${(Math.round(value * 10) / 10).toFixed(1)}%`);
+/** Efficiency goal: 100% or higher, judged on the same one-decimal number that's shown. */
+const metGoal = (value: number) => Math.round(value * 10) / 10 >= 100;
 function ordinal(n: number) {
   const v = n % 100;
   if (v >= 11 && v <= 13) return `${n}th`;
