@@ -522,7 +522,7 @@ ${icon}
 <p style="margin:12px 0 0;padding-top:12px;border-top:1px solid #2c2c31;font-size:15px;line-height:1.5;color:#e6e6ea">${escapeHtml(greeting)}</p>
 </td></tr>
 <tr><td style="padding:20px 28px 8px">${body}</td></tr>
-<tr><td style="padding:18px 28px 22px;background:#f6f5f3;font-size:12px;line-height:1.5;color:${C.muted}">The Morning Lift goes out at 6:45 AM every work day. Sales come from the shop dashboard; technician numbers come from tech check-ins. <a href="https://drivenonward.com" style="color:#c8102e">Open Driven Onward</a></td></tr>
+<tr><td style="padding:18px 28px 22px;background:#f6f5f3;font-size:12px;line-height:1.5;color:${C.muted}">The Morning Lift goes out at 6:45 AM every work day. Sales and billed hours come from the shop dashboard; efficiency comes from tech check-ins. <a href="https://drivenonward.com" style="color:#c8102e">Open Driven Onward</a></td></tr>
 </table></td></tr></table></body></html>`;
 }
 
