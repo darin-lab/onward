@@ -97,7 +97,17 @@ export type TechRow = {
 };
 
 /** Billed hours per technician from Shop-Ware (SW_Tech_Daily). */
-export type HoursRow = { name: string; shopId: string; shopName: string; day: number | null; wtd: number | null; mtd: number | null };
+export type HoursRow = {
+  name: string;
+  /** The shop with the most hours this month (their home shop), for the label. */
+  shopId: string;
+  shopName: string;
+  /** Every shop they billed hours at in the period. */
+  shopIds: string[];
+  day: number | null;
+  wtd: number | null;
+  mtd: number | null;
+};
 
 export type Lift = {
   sendDay: string;
@@ -171,33 +181,45 @@ async function readShopWareHours(report: string): Promise<HoursRow[] | null> {
     const monday = mondayOf(report);
     const monthStart = `${report.slice(0, 8)}01`;
     const rows = await techHours(monday < monthStart ? monday : monthStart, report);
-    const byTech = new Map<string, HoursRow>();
+    // One line per technician: hours at every shop they worked are added together.
+    const byTech = new Map<string, HoursRow & { perShop: Map<string, number> }>();
     for (const row of rows) {
       const shop = SHOPS.find((item) => item.name === row.shop);
       if (!shop) continue;
-      const key = `${shop.id}|${row.tech}`;
-      const entry = byTech.get(key) ?? { name: row.tech, shopId: shop.id, shopName: shop.name, day: null, wtd: null, mtd: null };
+      const key = row.tech.toLowerCase().replace(/\s+/g, " ").trim();
+      const entry =
+        byTech.get(key) ??
+        { name: row.tech, shopId: shop.id, shopName: shop.name, shopIds: [], day: null, wtd: null, mtd: null, perShop: new Map<string, number>() };
       const plus = (total: number | null) => Math.round(((total ?? 0) + row.hours) * 100) / 100;
       if (row.date === report) entry.day = plus(entry.day);
       if (row.date >= monday) entry.wtd = plus(entry.wtd);
       if (row.date >= monthStart) entry.mtd = plus(entry.mtd);
+      entry.perShop.set(shop.id, (entry.perShop.get(shop.id) ?? 0) + row.hours);
       byTech.set(key, entry);
     }
-    return [...byTech.values()].filter((row) => row.wtd != null || row.mtd != null);
+    for (const entry of byTech.values()) {
+      const order = [...entry.perShop.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+      entry.shopIds = order;
+      entry.shopId = order[0] ?? entry.shopId;
+      entry.shopName = order.map((id) => SHOPS.find((shop) => shop.id === id)?.name ?? id).join(" + ");
+    }
+    return [...byTech.values()]
+      .map(({ perShop: _perShop, ...row }) => row)
+      .filter((row) => row.wtd != null || row.mtd != null);
   } catch (error) {
     console.error("[morning-lift] tech hours", error);
     return null;
   }
 }
 
-/** The Shop-Ware hours row that is this board technician (same shop; full name, else a unique first name). */
+/** The Shop-Ware hours row that is this board technician (full name at any shop, else a unique first name at their shop). */
 function hoursRowFor(lift: Lift, tech: Tech) {
   if (!lift.hours) return null;
   const plain = (name: string) => name.toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
   const want = plain(tech.name);
-  const atShop = lift.hours.filter((row) => row.shopId === tech.shopId);
-  const exact = atShop.find((row) => plain(row.name) === want);
+  const exact = lift.hours.find((row) => plain(row.name) === want);
   if (exact) return exact;
+  const atShop = lift.hours.filter((row) => row.shopIds.includes(tech.shopId));
   const first = atShop.filter((row) => plain(row.name).split(" ")[0] === want.split(" ")[0]);
   return first.length === 1 ? first[0] : null;
 }
@@ -504,7 +526,11 @@ export function managerMail(lift: Lift, name: string, shopId: string | null) {
   const greeting = `Good morning ${firstName(name)}. Here's where every shop and tech finished ${verb(lift)}.`;
   const isMine = (row: { shopId: string }) => shopId != null && row.shopId === shopId;
   const body =
-    (shopId ? shopCards(lift, shopId) : "") + salesBlock(lift, shopId) + cashBlock(lift, shopId) + hoursBlock(lift, isMine, false) + efficiencyBlock(lift, isMine, false);
+    (shopId ? shopCards(lift, shopId) : "") +
+    salesBlock(lift, shopId) +
+    cashBlock(lift, shopId) +
+    hoursBlock(lift, (row) => shopId != null && row.shopIds.includes(shopId), false) +
+    efficiencyBlock(lift, isMine, false);
   return { html: page(lift, greeting, body), text: textVersion(lift, greeting, false) };
 }
 

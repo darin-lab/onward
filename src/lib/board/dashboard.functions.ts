@@ -84,15 +84,17 @@ export async function techHours(start: string, end: string): Promise<TechHourRow
 const plainName = (name: string) => name.toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
 
 /**
- * The Shop-Ware name that is this board technician: same shop, same full name;
- * failing that, the only Shop-Ware tech at that shop with the same first name.
+ * The Shop-Ware name that is this board technician: the same full name at any
+ * shop (techs work across shops); failing that, the only Shop-Ware tech at
+ * their home shop with the same first name.
  */
 export function matchTechName(rows: TechHourRow[], name: string, shopName: string) {
   const want = plainName(name);
   if (!want) return null;
-  const atShop = [...new Set(rows.filter((row) => row.shop === shopName).map((row) => row.tech))];
-  const exact = atShop.find((tech) => plainName(tech) === want);
+  const everyone = [...new Set(rows.map((row) => row.tech))];
+  const exact = everyone.find((tech) => plainName(tech) === want);
   if (exact) return exact;
+  const atShop = [...new Set(rows.filter((row) => row.shop === shopName).map((row) => row.tech))];
   const first = want.split(" ")[0];
   const sameFirst = atShop.filter((tech) => plainName(tech).split(" ")[0] === first);
   return sameFirst.length === 1 ? sameFirst[0] : null;
@@ -120,7 +122,8 @@ export const pullTechWeek = createServerFn({ method: "POST" })
       const shopName = SHOP_NAMES[data.shopId];
       const matched = matchTechName(rows, data.name, shopName);
       if (!matched) return { ok: false as const, reason: "no match" };
-      const mine = rows.filter((row) => row.shop === shopName && row.tech === matched);
+      // Every shop the tech worked at that week counts.
+      const mine = rows.filter((row) => row.tech === matched);
       if (!mine.length) return { ok: false as const, reason: "no hours" };
       const billedHours = Math.round(mine.reduce((sum, row) => sum + row.hours, 0) * 100) / 100;
       const ros = mine.reduce((sum, row) => sum + row.ros, 0);
