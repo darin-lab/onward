@@ -99,7 +99,7 @@ export type TechRow = {
 /** Billed hours per technician from Shop-Ware (SW_Tech_Daily). */
 export type HoursRow = {
   name: string;
-  /** The shop with the most hours this month (their home shop), for the label. */
+  /** Their home store (board profile, else the shop with the most hours). */
   shopId: string;
   shopName: string;
   /** Every shop they billed hours at in the period. */
@@ -266,9 +266,32 @@ async function gather(sql: Sql, now: Date): Promise<{ lift: Lift; people: Tech[]
       sales: pulled?.sales ?? null,
       cash: pulled?.cash ?? null,
       techs: techRows(people, weeks, shopName, lastWeek, month),
-      hours: shopWareHours,
+      hours: shopWareHours ? homeStores(shopWareHours, people, shopName) : null,
     },
   };
+}
+
+/**
+ * Label each Shop-Ware tech with their home store: the shop on their board
+ * profile when they're on the board, otherwise the shop they billed the most
+ * hours at. Hours from every shop are already added together.
+ */
+function homeStores(rows: HoursRow[], people: Tech[], shopName: (id: string) => string): HoursRow[] {
+  const plain = (name: string) => name.toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+  const techs = people.filter((person) => person.kind === "technician");
+  return rows.map((row) => {
+    const want = plain(row.name);
+    const person =
+      techs.find((tech) => plain(tech.name) === want) ??
+      (() => {
+        const first = techs.filter(
+          (tech) => row.shopIds.includes(tech.shopId) && plain(tech.name).split(" ")[0] === want.split(" ")[0],
+        );
+        return first.length === 1 ? first[0] : null;
+      })();
+    if (person?.shopId) return { ...row, shopId: person.shopId, shopName: shopName(person.shopId) };
+    return { ...row, shopName: shopName(row.shopId) };
+  });
 }
 
 // ---------- rendering ----------
@@ -529,7 +552,7 @@ export function managerMail(lift: Lift, name: string, shopId: string | null) {
     (shopId ? shopCards(lift, shopId) : "") +
     salesBlock(lift, shopId) +
     cashBlock(lift, shopId) +
-    hoursBlock(lift, (row) => shopId != null && row.shopIds.includes(shopId), false) +
+    hoursBlock(lift, (row) => shopId != null && row.shopId === shopId, false) +
     efficiencyBlock(lift, isMine, false);
   return { html: page(lift, greeting, body), text: textVersion(lift, greeting, false) };
 }
@@ -671,6 +694,25 @@ export async function ownersMorningLift(now = new Date()) {
     sent.push(owner.email);
   }
   return { ok: true, sent };
+}
+
+/**
+ * Owner preview in the browser (nothing is sent): today's email as one person
+ * would get it. kind "manager" or "tech"; who = a board person id (optional).
+ */
+export async function previewMorningLift(kind: "manager" | "tech", who: string | null, now = new Date()) {
+  const { getSql } = await import("@/lib/db");
+  const sql = await getSql();
+  const { lift, people } = await gather(sql, now);
+  if (kind === "tech") {
+    const tech =
+      people.find((p) => p.kind === "technician" && p.id === who) ??
+      people.find((p) => p.kind === "technician" && hoursRowFor(lift, p)?.mtd != null) ??
+      people.find((p) => p.kind === "technician");
+    return tech ? techMail(lift, tech).html : "No technicians on the board.";
+  }
+  const manager = people.find((p) => p.kind === "manager" && p.id === who) ?? people.find((p) => p.kind === "manager");
+  return manager ? managerMail(lift, manager.name, manager.shopId).html : "No managers on the board.";
 }
 
 /** Evening check (from the nightly cron): tell Darin if today's work-day email never went out. */
