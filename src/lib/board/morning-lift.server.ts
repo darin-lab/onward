@@ -272,14 +272,15 @@ async function gather(sql: Sql, now: Date): Promise<{ lift: Lift; people: Tech[]
 }
 
 /**
- * Label each Shop-Ware tech with their home store: the shop on their board
- * profile when they're on the board, otherwise the shop they billed the most
- * hours at. Hours from every shop are already added together.
+ * Keep only Shop-Ware techs who are on the board (someone removed from the
+ * board, like a tech who has left, drops off), shown by their board name and
+ * home store. Hours from every shop are already added together.
  */
 function homeStores(rows: HoursRow[], people: Tech[], shopName: (id: string) => string): HoursRow[] {
   const plain = (name: string) => name.toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
   const techs = people.filter((person) => person.kind === "technician");
-  return rows.map((row) => {
+  const kept: HoursRow[] = [];
+  for (const row of rows) {
     const want = plain(row.name);
     const person =
       techs.find((tech) => plain(tech.name) === want) ??
@@ -289,9 +290,10 @@ function homeStores(rows: HoursRow[], people: Tech[], shopName: (id: string) => 
         );
         return first.length === 1 ? first[0] : null;
       })();
-    if (person?.shopId) return { ...row, shopId: person.shopId, shopName: shopName(person.shopId) };
-    return { ...row, shopName: shopName(row.shopId) };
-  });
+    if (!person) continue;
+    kept.push({ ...row, name: person.name, shopId: person.shopId, shopName: shopName(person.shopId) });
+  }
+  return kept;
 }
 
 // ---------- rendering ----------
