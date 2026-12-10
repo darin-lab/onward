@@ -291,6 +291,58 @@ export const pullMonthSales = createServerFn({ method: "GET" })
   });
 
 /** Monday of this week through today, in shop time (Pacific). */
+/**
+ * This month's billed hours per technician from Shop-Ware (SW_Tech_Daily),
+ * the 1st through today, every shop a tech worked added together. Keyed by
+ * the Shop-Ware name; the page matches names to board technicians.
+ * { cached: true } answers at once with the last saved copy.
+ */
+export const pullMonthTechHours = createServerFn({ method: "GET" })
+  .validator((input: unknown) => ({ cached: Boolean((input as { cached?: unknown } | undefined)?.cached) }))
+  .handler(async ({ data }) => {
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+    const month = today.slice(0, 7);
+    const start = `${month}-01`;
+    const id = `techmonth:${month}`;
+    type Saved = { month: string; end: string; hours: { tech: string; shops: Record<string, number>; hours: number }[] };
+    const empty = { ok: false as const, month, end: today, hours: [] as Saved["hours"] };
+    if (data.cached) {
+      try {
+        const sql = await cacheSql();
+        const rows = await sql.query<{ data: string }>("select data from dashboard_cache where id = $1", [id]);
+        if (!rows[0]) return empty;
+        return { ok: true as const, ...(JSON.parse(rows[0].data) as Saved) };
+      } catch {
+        return empty;
+      }
+    }
+    try {
+      const rows = await techHours(start, today);
+      const byTech = new Map<string, Saved["hours"][number]>();
+      for (const row of rows) {
+        const key = row.tech.toLowerCase().replace(/\s+/g, " ").trim();
+        const entry = byTech.get(key) ?? { tech: row.tech, shops: {}, hours: 0 };
+        entry.hours = round(entry.hours + row.hours);
+        entry.shops[row.shop] = round((entry.shops[row.shop] ?? 0) + row.hours);
+        byTech.set(key, entry);
+      }
+      const fresh: Saved = { month, end: today, hours: [...byTech.values()] };
+      try {
+        const sql = await cacheSql();
+        await sql.query(
+          `insert into dashboard_cache (id, data, updated_at) values ($1, $2, now())
+           on conflict (id) do update set data = excluded.data, updated_at = now()`,
+          [id, JSON.stringify(fresh)],
+        );
+      } catch {
+        // The page still gets the fresh numbers.
+      }
+      return { ok: true as const, ...fresh };
+    } catch {
+      return empty;
+    }
+  });
+
 export function pacificWeek(now = new Date()) {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Los_Angeles",

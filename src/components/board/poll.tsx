@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { format, parseISO } from "date-fns";
-import { pullWeekSales } from "@/lib/board/dashboard.functions";
+import { pullMonthTechHours, pullWeekSales } from "@/lib/board/dashboard.functions";
 import {
   companyPoll,
   formatHours,
@@ -31,6 +31,8 @@ export function CompanyPoll({
   const shops = useBoard((state) => state.shops);
   const billed = companyPoll(techs, weeks);
   const month = leaderboardMonth(techs, weeks);
+  const shopWare = useShopWareMonthHours();
+  const billedBoard = shopWare ? shopWareBilledRows(techs, weeks, shops, shopWare.hours) : null;
   const recs = recommendationsBoard(techs, weeks, month);
   const hpro = monthBoard(techs, weeks, month, (techId) => monthHoursPerRo(weeks, techId, month), (value) =>
     value.toFixed(2),
@@ -54,8 +56,8 @@ export function CompanyPoll({
       <div className="mt-4 grid gap-8 sm:grid-cols-2">
       {highlightId ? null : <ShopWeekBoard shops={shops} />}
       <Board
-        metric={`Billed hours · ${label}`}
-        rows={billed.map((row) => ({
+        metric={`Billed hours · ${shopWare ? monthName(shopWare.month) : label}`}
+        rows={billedBoard ?? billed.map((row) => ({
           tech: row.tech,
           rank: row.rank,
           record: formatRecord(row.record),
@@ -80,6 +82,84 @@ export function CompanyPoll({
       </div>
     </section>
   );
+}
+
+type ShopWareHours = { tech: string; shops: Record<string, number>; hours: number };
+
+/** This month's billed hours from Shop-Ware (the dashboard sheet): saved copy first, then fresh. */
+function useShopWareMonthHours() {
+  const [data, setData] = useState<{ month: string; hours: ShopWareHours[] } | null>(null);
+  useEffect(() => {
+    let cancel = false;
+    let fresh = false;
+    void pullMonthTechHours({ data: { cached: true } })
+      .then((result) => {
+        if (!cancel && !fresh && result.ok) setData(result);
+      })
+      .catch(() => undefined);
+    void pullMonthTechHours({ data: { cached: false } })
+      .then((result) => {
+        if (cancel || !result.ok) return;
+        fresh = true;
+        setData(result);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancel = true;
+    };
+  }, []);
+  return data;
+}
+
+const plainName = (name: string) =>
+  name.toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+
+/**
+ * Billed hours leaderboard from Shop-Ware: board technicians only (anyone
+ * removed from the board drops off), matched by full name, else a unique
+ * first name at their home shop; hours from every shop added together.
+ */
+function shopWareBilledRows(
+  techs: Tech[],
+  weeks: WeekLog[],
+  shops: { id: string; name: string }[],
+  hours: ShopWareHours[],
+) {
+  const records = companyPoll(techs, weeks);
+  const rows = techs
+    .filter((person) => person.kind === "technician")
+    .map((tech) => {
+      const want = plainName(tech.name);
+      const home = shops.find((shop) => shop.id === tech.shopId)?.name ?? "";
+      const match =
+        hours.find((row) => plainName(row.tech) === want) ??
+        (() => {
+          const first = hours.filter(
+            (row) => row.shops[home] != null && plainName(row.tech).split(" ")[0] === want.split(" ")[0],
+          );
+          return first.length === 1 ? first[0] : null;
+        })();
+      return {
+        tech,
+        amount: match ? match.hours : null,
+        record: formatRecord(
+          records.find((row) => row.tech.id === tech.id)?.record ?? { wins: 0, losses: 0, draws: 0, played: 0 },
+        ),
+      };
+    })
+    .sort((a, b) => (b.amount ?? -1) - (a.amount ?? -1) || a.tech.name.localeCompare(b.tech.name));
+  let place = 0;
+  return rows.map((row) => {
+    const ranked = row.amount != null;
+    if (ranked) place += 1;
+    return {
+      tech: row.tech,
+      rank: ranked ? place : null,
+      record: row.record,
+      value: row.amount == null ? "—" : formatHours(row.amount),
+      shopId: row.tech.shopId,
+    };
+  });
 }
 
 /** A month leaderboard: highest first, techs with no number yet at the bottom. */
