@@ -378,14 +378,30 @@ export function ManagerSnapshot({
   tech: Tech;
   weeks: WeekLog[];
 }) {
-  const week = featuredWeek(weeks, tech.id);
+  // This month so far (the 1st through today) for the shop, from the dashboard.
+  const [month, setMonth] = useState<{ sellThrough: number | null; averageRepairOrder: number | null } | null>(null);
+  useEffect(() => {
+    let cancel = false;
+    const now = new Date();
+    const pad = (value: number) => String(value).padStart(2, "0");
+    const start = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`;
+    const end = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    void pullShopRange({ data: { shopId: tech.shopId, start, end } })
+      .then((result) => {
+        if (!cancel && result.ok) setMonth(result.week);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancel = true;
+    };
+  }, [tech.shopId]);
   return (
     <div className="text-center">
       <p className="mt-3 text-base text-ink">{tech.name}</p>
       <p className="mt-1 text-sm text-muted">{tech.role}</p>
       <div className="mt-3 space-y-1 text-sm tabular-nums text-ink">
-        <p>{week?.sellThrough == null ? "—" : `${formatHours(week.sellThrough)}% sell through`}</p>
-        <p>{week?.averageRepairOrder == null ? "—" : `${formatMoney(week.averageRepairOrder)} ARO`}</p>
+        <p>{month?.sellThrough == null ? "—" : `${formatHours(month.sellThrough)}% sell through`}</p>
+        <p>{month?.averageRepairOrder == null ? "—" : `${formatMoney(month.averageRepairOrder)} ARO`}</p>
       </div>
     </div>
   );
