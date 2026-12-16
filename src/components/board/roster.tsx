@@ -20,7 +20,7 @@ import {
   type WeekLog,
 } from "@/lib/board/model";
 import { pinAssignments, randomPersonPin, setPersonPin } from "@/lib/board/pin.functions";
-import { pullMonthSales } from "@/lib/board/dashboard.functions";
+import { pullMonthSales, pullShopRange } from "@/lib/board/dashboard.functions";
 import { useBoard } from "@/lib/board/store";
 import { CompanyPoll } from "@/components/board/poll";
 import { ManagerSnapshot } from "@/components/board/tech-view";
@@ -96,7 +96,7 @@ export function Roster() {
               <p className="text-sm text-muted">Your week</p>
               <p className="mt-1 text-2xl text-ink">{manager.name}</p>
               <p className="text-sm text-muted">{manager.role}</p>
-              <SavedWeekLine techId={manager.id} />
+              <MonthShopLine shopId={manager.shopId} />
             </Link>
           ) : manager ? (
             <p className="mt-3 text-muted">{manager.name}</p>
@@ -579,19 +579,28 @@ function MonthSales({ shopId }: { shopId: string }) {
   );
 }
 
-function SavedWeekLine({ techId }: { techId: string }) {
-  const weeks = useBoard((state) => state.weeks);
-  const week = featuredWeek(weeks, techId);
-  if (!week) return null;
+/** The shop's sell-through and ARO for the month so far (the 1st through today), from the dashboard. */
+function MonthShopLine({ shopId }: { shopId: string }) {
+  const [figures, setFigures] = useState<{ sellThrough: number | null; averageRepairOrder: number | null } | null>(null);
+  useEffect(() => {
+    let cancel = false;
+    const now = new Date();
+    void pullShopRange({ data: { shopId, start: format(now, "yyyy-MM-01"), end: format(now, "yyyy-MM-dd") } })
+      .then((result) => {
+        if (!cancel && result.ok) setFigures(result.week);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancel = true;
+    };
+  }, [shopId]);
   const bits = [
-    week.totalSales != null ? formatMoney(week.totalSales) : null,
-    week.sellThrough != null ? `${formatHours(week.sellThrough)}% sell through` : null,
-    week.averageRepairOrder != null ? `${formatMoney(week.averageRepairOrder)} ARO` : null,
-    week.hoursPerRepairOrder != null ? `${formatHours(week.hoursPerRepairOrder)} hours per order` : null,
+    figures?.sellThrough != null ? `${formatHours(figures.sellThrough)}% sell through` : null,
+    figures?.averageRepairOrder != null ? `${formatMoney(figures.averageRepairOrder)} ARO` : null,
   ].filter(Boolean);
   return (
     <p className="mt-3 text-sm text-muted">
-      Week of {weekRangeLabel(week.weekStart)}
+      {format(new Date(), "MMMM")} so far
       {bits.length > 0 ? ` · ${bits.join(" · ")}` : ""}
     </p>
   );
