@@ -224,6 +224,19 @@ function pacificMonth(now = new Date()) {
   return { start, end };
 }
 
+/**
+ * Month to date for the dashboard's Month so far view: the 1st through
+ * yesterday (Pacific), since today is still in progress. On the 1st, today.
+ */
+export function monthToDate(now = new Date()) {
+  const { start } = pacificMonth(now);
+  const today = pacificWeek(now).end;
+  const yesterday = new Date(`${today}T00:00:00Z`);
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+  const through = yesterday.toISOString().slice(0, 10);
+  return { start, end: through < start ? start : through };
+}
+
 type MonthSales = { start: string; end: string; sales: Record<string, number>; cars: Record<string, number> };
 
 async function cacheSql() {
@@ -247,7 +260,7 @@ async function cacheSql() {
 export const pullMonthSales = createServerFn({ method: "GET" })
   .validator((input: unknown) => ({ cached: Boolean((input as { cached?: unknown } | undefined)?.cached) }))
   .handler(async ({ data }) => {
-    const { start, end } = pacificMonth();
+    const { start, end } = monthToDate();
     const id = `month:${start}`;
     if (data.cached) {
       try {

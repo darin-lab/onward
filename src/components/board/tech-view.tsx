@@ -12,7 +12,7 @@ import { storeWeek } from "@/lib/board/shared";
 import { markReviewSeen } from "@/lib/board/board.functions";
 import { writable } from "@/lib/board/view-as";
 import { mailManagerReview } from "@/lib/board/mail-manager.functions";
-import { pullShopRange, pullTechWeek, type ShopPull } from "@/lib/board/dashboard.functions";
+import { monthToDate, pullShopRange, pullTechWeek, type ShopPull } from "@/lib/board/dashboard.functions";
 import {
   LEVELS,
   canReview,
@@ -378,14 +378,11 @@ export function ManagerSnapshot({
   tech: Tech;
   weeks: WeekLog[];
 }) {
-  // This month so far (the 1st through today) for the shop, from the dashboard.
+  // This month so far (the 1st through yesterday, as the dashboard shows it) for the shop.
   const [month, setMonth] = useState<{ sellThrough: number | null; averageRepairOrder: number | null } | null>(null);
   useEffect(() => {
     let cancel = false;
-    const now = new Date();
-    const pad = (value: number) => String(value).padStart(2, "0");
-    const start = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`;
-    const end = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const { start, end } = monthToDate();
     void pullShopRange({ data: { shopId: tech.shopId, start, end } })
       .then((result) => {
         if (!cancel && result.ok) setMonth(result.week);
