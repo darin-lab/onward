@@ -10,7 +10,7 @@ import {
   leaderboardMonth,
   monthHoursPerRo,
   monthName,
-  monthRecsPerVehicle,
+  monthEfficiency,
   type Tech,
   type WeekLog,
 } from "@/lib/board/model";
@@ -33,7 +33,13 @@ export function CompanyPoll({
   const month = leaderboardMonth(techs, weeks);
   const shopWare = useShopWareMonthHours();
   const billedBoard = shopWare ? shopWareBilledRows(techs, weeks, shops, shopWare.hours) : null;
-  const recs = recommendationsBoard(techs, weeks, month);
+  const efficiency = monthBoard(
+    techs,
+    weeks,
+    month,
+    (techId) => monthEfficiency(weeks, techId, month),
+    (value) => `${value.toFixed(1)}%`,
+  );
   const hpro = monthBoard(techs, weeks, month, (techId) => monthHoursPerRo(weeks, techId, month), (value) =>
     value.toFixed(2),
   );
@@ -68,8 +74,8 @@ export function CompanyPoll({
         highlightId={highlightId}
       />
       <Board
-        metric={`Recommendations per vehicle · ${label}`}
-        rows={recs}
+        metric={`Efficiency · ${label}`}
+        rows={efficiency}
         shops={shops}
         highlightId={highlightId}
       />
@@ -190,42 +196,6 @@ function monthBoard(
       rank: ranked ? place : null,
       record: row.record,
       value: row.amount == null ? "—" : show(row.amount),
-      shopId: row.tech.shopId,
-    };
-  });
-}
-
-function recommendationsBoard(techs: Tech[], weeks: WeekLog[], month: string) {
-  const rows = techs
-    .filter((person) => person.kind === "technician")
-    .map((tech) => {
-      const amount = monthRecsPerVehicle(weeks, tech.id, month);
-      return {
-        tech,
-        amount,
-        record: formatRecord(
-          companyPoll(techs, weeks).find((row) => row.tech.id === tech.id)?.record ?? {
-            wins: 0,
-            losses: 0,
-            draws: 0,
-            played: 0,
-          },
-        ),
-      };
-    })
-    .sort(
-      (a, b) =>
-        (b.amount ?? -1) - (a.amount ?? -1) || a.tech.name.localeCompare(b.tech.name),
-    );
-  let place = 0;
-  return rows.map((row) => {
-    const ranked = row.amount != null;
-    if (ranked) place += 1;
-    return {
-      tech: row.tech,
-      rank: ranked ? place : null,
-      record: row.record,
-      value: row.amount == null ? "—" : formatMoney(row.amount),
       shopId: row.tech.shopId,
     };
   });

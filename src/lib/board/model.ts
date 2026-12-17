@@ -761,6 +761,24 @@ export function monthHoursPerRo(weeks: WeekLog[], techId: string, month = monthK
   return Math.round((hours / orders) * 100) / 100;
 }
 
+/**
+ * Efficiency for the month so far: all billed hours ÷ all service hours across
+ * the month's reviews (a split week is prorated to the month). A percent, one decimal.
+ */
+export function monthEfficiency(weeks: WeekLog[], techId: string, month = monthKey()) {
+  let billed = 0;
+  let service = 0;
+  for (const week of monthWeeks(weeks, techId, month)) {
+    const hours = monthPortion(week, month, "billedHours");
+    const serviceHours = monthPortion(week, month, "serviceHours");
+    if (hours == null || serviceHours == null || serviceHours <= 0) continue;
+    billed += hours;
+    service += serviceHours;
+  }
+  if (service <= 0) return null;
+  return Math.round((billed / service) * 1000) / 10;
+}
+
 export function companyPoll(techs: Tech[], weeks: WeekLog[]): PollRow[] {
   const month = leaderboardMonth(techs, weeks);
   const rows: PollRow[] = techs
