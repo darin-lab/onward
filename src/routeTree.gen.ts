@@ -15,6 +15,7 @@ import { Route as TrainingRouteImport } from './routes/training'
 import { Route as ApiCallAudioRouteImport } from './routes/api.call-audio'
 import { Route as ApiMorningLiftRouteImport } from './routes/api.morning-lift'
 import { Route as ApiReceiptsRouteImport } from './routes/api.receipts'
+import { Route as ApiTekmetricRouteImport } from './routes/api.tekmetric'
 import { Route as DayShopIdRouteImport } from './routes/day.$shopId'
 import { Route as TTechIdRouteImport } from './routes/t.$techId'
 
@@ -48,6 +49,11 @@ const ApiReceiptsRoute = ApiReceiptsRouteImport.update({
   path: '/api/receipts',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiTekmetricRoute = ApiTekmetricRouteImport.update({
+  id: '/api/tekmetric',
+  path: '/api/tekmetric',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DayShopIdRoute = DayShopIdRouteImport.update({
   id: '/day/$shopId',
   path: '/day/$shopId',
@@ -66,6 +72,7 @@ export interface FileRoutesByFullPath {
   '/api/call-audio': typeof ApiCallAudioRoute
   '/api/morning-lift': typeof ApiMorningLiftRoute
   '/api/receipts': typeof ApiReceiptsRoute
+  '/api/tekmetric': typeof ApiTekmetricRoute
   '/day/$shopId': typeof DayShopIdRoute
   '/t/$techId': typeof TTechIdRoute
 }
@@ -76,6 +83,7 @@ export interface FileRoutesByTo {
   '/api/call-audio': typeof ApiCallAudioRoute
   '/api/morning-lift': typeof ApiMorningLiftRoute
   '/api/receipts': typeof ApiReceiptsRoute
+  '/api/tekmetric': typeof ApiTekmetricRoute
   '/day/$shopId': typeof DayShopIdRoute
   '/t/$techId': typeof TTechIdRoute
 }
@@ -87,6 +95,7 @@ export interface FileRoutesById {
   '/api/call-audio': typeof ApiCallAudioRoute
   '/api/morning-lift': typeof ApiMorningLiftRoute
   '/api/receipts': typeof ApiReceiptsRoute
+  '/api/tekmetric': typeof ApiTekmetricRoute
   '/day/$shopId': typeof DayShopIdRoute
   '/t/$techId': typeof TTechIdRoute
 }
@@ -99,6 +108,7 @@ export interface FileRouteTypes {
     | '/api/call-audio'
     | '/api/morning-lift'
     | '/api/receipts'
+    | '/api/tekmetric'
     | '/day/$shopId'
     | '/t/$techId'
   fileRoutesByTo: FileRoutesByTo
@@ -109,6 +119,7 @@ export interface FileRouteTypes {
     | '/api/call-audio'
     | '/api/morning-lift'
     | '/api/receipts'
+    | '/api/tekmetric'
     | '/day/$shopId'
     | '/t/$techId'
   id:
@@ -119,6 +130,7 @@ export interface FileRouteTypes {
     | '/api/call-audio'
     | '/api/morning-lift'
     | '/api/receipts'
+    | '/api/tekmetric'
     | '/day/$shopId'
     | '/t/$techId'
   fileRoutesById: FileRoutesById
@@ -130,6 +142,7 @@ export interface RootRouteChildren {
   ApiCallAudioRoute: typeof ApiCallAudioRoute
   ApiMorningLiftRoute: typeof ApiMorningLiftRoute
   ApiReceiptsRoute: typeof ApiReceiptsRoute
+  ApiTekmetricRoute: typeof ApiTekmetricRoute
   DayShopIdRoute: typeof DayShopIdRoute
   TTechIdRoute: typeof TTechIdRoute
 }
@@ -178,6 +191,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiReceiptsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/tekmetric': {
+      id: '/api/tekmetric'
+      path: '/api/tekmetric'
+      fullPath: '/api/tekmetric'
+      preLoaderRoute: typeof ApiTekmetricRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/day/$shopId': {
       id: '/day/$shopId'
       path: '/day/$shopId'
@@ -202,6 +222,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCallAudioRoute: ApiCallAudioRoute,
   ApiMorningLiftRoute: ApiMorningLiftRoute,
   ApiReceiptsRoute: ApiReceiptsRoute,
+  ApiTekmetricRoute: ApiTekmetricRoute,
   DayShopIdRoute: DayShopIdRoute,
   TTechIdRoute: TTechIdRoute,
 }
