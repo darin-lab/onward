@@ -120,6 +120,33 @@ export const listWeeks = createServerFn({ method: "GET" }).handler(async () => {
 });
 
 /**
+ * Reviews saved since the stamp the page got last time, or every review when it
+ * has none. Open pages ask every 30 seconds, so sending only what changed keeps
+ * the database's data transfer small. The minute of overlap covers a save that
+ * was still finishing; getting the same review twice is harmless.
+ */
+export const listWeeksSince = createServerFn({ method: "GET" })
+  .validator((input: unknown) => {
+    const since = (input as { since?: unknown } | undefined)?.since;
+    return { since: typeof since === "string" && Number.isFinite(Date.parse(since)) ? new Date(since).toISOString() : null };
+  })
+  .handler(async ({ data }) => {
+    const { requireViewer } = await import("@/lib/board/darin.server");
+    await requireViewer();
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    // The clock is read before the reviews, so nothing saved in between is missed.
+    const clock = await sql.query<{ now: string | Date }>("select now() as now");
+    const stamp = new Date(clock[0].now).toISOString();
+    if (!data.since) return { stamp, weeks: await weekRows(sql) };
+    const rows = await sql.query<{ data: string }>(
+      "select data from week_logs where updated_at > $1::timestamptz - interval '1 minute'",
+      [data.since],
+    );
+    return { stamp, weeks: rows.map((row) => (typeof row.data === "string" ? JSON.parse(row.data) : row.data) as WeekLog) };
+  });
+
+/**
  * Saves only the board itself: shops, habits and the crew list. Reviews go
  * through saveWeek (week_logs), and calls, cash and End of Day reports have
  * their own tables, so none of them is part of this write. Owners only.

@@ -43,10 +43,13 @@ export async function currentViewer(): Promise<Viewer | null> {
   if (personId === "arun") return { personId, role: "owner", name: "Arun", shopId: "" };
   const { getSql } = await import("@/lib/db");
   const sql = await getSql();
-  const rows = await sql.query<{ data: string }>("select data from board_state where id = $1", ["main"]);
-  const raw = rows[0]?.data;
-  const board = raw ? (typeof raw === "string" ? JSON.parse(raw) : raw) : { techs: [] };
-  const person = (board.techs ?? []).find(
+  // Runs on nearly every request, so it reads only the crew list, not the whole board.
+  const rows = await sql.query<{ techs: string | null }>(
+    "select (data::jsonb -> 'techs')::text as techs from board_state where id = $1",
+    ["main"],
+  );
+  const techs = rows[0]?.techs ? JSON.parse(rows[0].techs) : [];
+  const person = (techs ?? []).find(
     (tech: { id: string; kind?: string; name?: string; shopId?: string }) => tech.id === personId,
   );
   if (!person) return null;

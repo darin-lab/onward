@@ -1,4 +1,4 @@
-import { listWeeks, loadBoard, saveBoard, saveWeek, type BoardSnapshot } from "@/lib/board/board.functions";
+import { listWeeksSince, loadBoard, saveBoard, saveWeek, type BoardSnapshot } from "@/lib/board/board.functions";
 import { feedbackStatus, listCalls, listCash } from "@/lib/board/records.functions";
 import { isOwnerViewer, type WeekLog } from "@/lib/board/model";
 import { seedCategories, seedShops } from "@/lib/board/seed";
@@ -149,10 +149,20 @@ async function connect() {
  * Pull reviews other people saved, so the leaderboard, ranks and the
  * manager's review notices update without a reload. A review with unsaved
  * edits on this page is left alone.
+ *
+ * Only reviews saved since the last pull are fetched, with a full pull every
+ * half hour as a safety net.
  */
+let weeksStamp: string | null = null;
+let fullPullAt = 0;
+const FULL_PULL_MS = 30 * 60_000;
+
 export async function refreshWeeks() {
   if (!ready) return;
-  const remote = await listWeeks();
+  const full = !weeksStamp || Date.now() - fullPullAt > FULL_PULL_MS;
+  const { stamp, weeks: remote } = await listWeeksSince({ data: { since: full ? null : weeksStamp } });
+  // A review skipped below because it has unsaved edits here must be offered again.
+  let held = false;
   const state = useBoard.getState();
   const byKey = new Map(state.weeks.map((week) => [weekKey(week), week]));
   let changed = false;
@@ -164,7 +174,11 @@ export async function refreshWeeks() {
       const seen = synced.get(key);
       // A blank week opened on this page but never saved is not an edit.
       const dirty = seen === undefined ? !untouched(local) : seen !== JSON.stringify(local);
-      if (dirty || JSON.stringify(local) === encoded) continue;
+      if (JSON.stringify(local) === encoded) continue;
+      if (dirty) {
+        held = true;
+        continue;
+      }
       if ((local.updatedAt ?? "") > (week.updatedAt ?? "")) continue;
     }
     byKey.set(key, week);
@@ -172,6 +186,8 @@ export async function refreshWeeks() {
     changed = true;
   }
   if (changed) useBoard.setState({ weeks: [...byKey.values()] });
+  if (full) fullPullAt = Date.now();
+  if (!held) weeksStamp = stamp;
 }
 
 let live = false;
