@@ -195,11 +195,14 @@ let live = false;
 function startLiveWeeks() {
   if (live || typeof window === "undefined") return;
   live = true;
+  // No timer: reviews happen Monday to Wednesday, so a page checks when someone
+  // comes back to it, at most once every 5 minutes. Opening the board loads them all.
+  let checkedAt = Date.now();
   const tick = () => {
-    if (document.visibilityState !== "visible") return;
+    if (document.visibilityState !== "visible" || Date.now() - checkedAt < 5 * 60_000) return;
+    checkedAt = Date.now();
     void refreshWeeks().catch(() => undefined);
   };
-  window.setInterval(tick, 30_000);
   window.addEventListener("focus", tick);
   document.addEventListener("visibilitychange", tick);
 }

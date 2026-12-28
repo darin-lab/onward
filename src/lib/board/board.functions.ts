@@ -121,8 +121,7 @@ export const listWeeks = createServerFn({ method: "GET" }).handler(async () => {
 
 /**
  * Reviews saved since the stamp the page got last time, or every review when it
- * has none. Open pages ask every 30 seconds, so sending only what changed keeps
- * the database's data transfer small. The minute of overlap covers a save that
+ * has none, which keeps the database's data transfer small. The minute of overlap covers a save that
  * was still finishing; getting the same review twice is harmless.
  */
 export const listWeeksSince = createServerFn({ method: "GET" })
