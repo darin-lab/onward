@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { format, parseISO } from "date-fns";
 import { pullMonthTechHours, pullWeekSales } from "@/lib/board/dashboard.functions";
+import { onReturn } from "@/lib/board/on-return";
 import {
   companyPoll,
   formatHours,
@@ -291,15 +292,19 @@ function ShopWeekBoard({ shops }: { shops: { id: string; name: string }[] }) {
         if (!cancel && !fresh && result.ok) setWeek(result);
       })
       .catch(() => undefined);
-    void pullWeekSales({ data: { cached: false } })
-      .then((result) => {
-        if (cancel || !result.ok) return;
-        fresh = true;
-        setWeek(result);
-      })
-      .catch(() => undefined);
+    const pull = () =>
+      void pullWeekSales({ data: { cached: false } })
+        .then((result) => {
+          if (cancel || !result.ok) return;
+          fresh = true;
+          setWeek(result);
+        })
+        .catch(() => undefined);
+    pull();
+    const stop = onReturn(pull);
     return () => {
       cancel = true;
+      stop();
     };
   }, []);
 

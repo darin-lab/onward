@@ -298,7 +298,8 @@ export const pullMonthSales = createServerFn({ method: "GET" })
         // The page still gets the fresh numbers; the copy is only a head start.
       }
       return { ok: true as const, ...fresh };
-    } catch {
+    } catch (error) {
+      console.error("[sales] month pull failed", error);
       return { ok: false as const, start, end, sales: {}, cars: {} };
     }
   });
@@ -445,7 +446,8 @@ export const pullWeekSales = createServerFn({ method: "GET" })
         // The page still gets the fresh numbers.
       }
       return { ok: true as const, ...fresh, records: await newSalesRecords(start, rows) };
-    } catch {
+    } catch (error) {
+      console.error("[sales] week pull failed", error);
       return empty;
     }
   });

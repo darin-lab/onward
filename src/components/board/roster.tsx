@@ -21,6 +21,7 @@ import {
 } from "@/lib/board/model";
 import { pinAssignments, randomPersonPin, setPersonPin } from "@/lib/board/pin.functions";
 import { pullMonthSales } from "@/lib/board/dashboard.functions";
+import { onReturn } from "@/lib/board/on-return";
 import { useBoard } from "@/lib/board/store";
 import { CompanyPoll } from "@/components/board/poll";
 import { ManagerSnapshot } from "@/components/board/tech-view";
@@ -545,13 +546,16 @@ function startMonthSales() {
       })
       .catch(() => undefined);
   }
-  void pullMonthSales({ data: { cached: false } })
-    .then((result) => {
-      if (!result.ok) return;
-      monthFresh = true;
-      keepMonth({ month: result.start.slice(0, 7), sales: result.sales, cars: result.cars });
-    })
-    .catch(() => undefined);
+  const pull = () =>
+    void pullMonthSales({ data: { cached: false } })
+      .then((result) => {
+        if (!result.ok) return;
+        monthFresh = true;
+        keepMonth({ month: result.start.slice(0, 7), sales: result.sales, cars: result.cars });
+      })
+      .catch(() => undefined);
+  pull();
+  onReturn(pull);
 }
 
 function useMonthSales() {
