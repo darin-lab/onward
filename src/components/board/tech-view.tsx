@@ -378,7 +378,7 @@ export function ManagerSnapshot({
   tech: Tech;
   weeks: WeekLog[];
 }) {
-  // This month so far (the 1st through yesterday, as the dashboard shows it) for the shop.
+  // This month so far (the 1st through today) for the shop.
   const [month, setMonth] = useState<{ sellThrough: number | null; averageRepairOrder: number | null } | null>(null);
   useEffect(() => {
     let cancel = false;

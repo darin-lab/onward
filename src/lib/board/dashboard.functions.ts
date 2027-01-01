@@ -225,16 +225,12 @@ function pacificMonth(now = new Date()) {
 }
 
 /**
- * Month to date for the dashboard's Month so far view: the 1st through
- * yesterday (Pacific), since today is still in progress. On the 1st, today.
+ * Month to date: the 1st through today (Pacific), today's sales included, so
+ * the last day of a month counts too. During the day this runs ahead of the
+ * dashboard's own Month so far, which stops at yesterday.
  */
 export function monthToDate(now = new Date()) {
-  const { start } = pacificMonth(now);
-  const today = pacificWeek(now).end;
-  const yesterday = new Date(`${today}T00:00:00Z`);
-  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-  const through = yesterday.toISOString().slice(0, 10);
-  return { start, end: through < start ? start : through };
+  return { start: pacificMonth(now).start, end: pacificWeek(now).end };
 }
 
 type MonthSales = { start: string; end: string; sales: Record<string, number>; cars: Record<string, number> };
